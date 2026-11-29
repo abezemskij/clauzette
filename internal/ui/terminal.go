@@ -17,12 +17,12 @@ import (
 	"syscall"
 	"time"
 
-	"clauzette/internal/agent"
-	"clauzette/internal/config"
-	"clauzette/internal/control"
-	"clauzette/internal/session"
-	"clauzette/internal/textutil"
-	"clauzette/internal/wire"
+	"github.com/abezemskij/clauzette/internal/agent"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/control"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/wire"
 )
 
 // Options are the controller's options.

@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"clauzette/internal/config"
-	"clauzette/internal/ollama"
-	"clauzette/internal/session"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 // fakeModel is an Ollama stand-in: each /api/chat request is answered by

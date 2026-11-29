@@ -16,10 +16,10 @@ import (
 	"fmt"
 	"strings"
 
-	"clauzette/internal/ollama"
-	"clauzette/internal/session"
-	"clauzette/internal/textutil"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 const planNoteTag = "plan"

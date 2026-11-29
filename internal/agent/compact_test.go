@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"clauzette/internal/ollama"
-	"clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/session"
 )
 
 // fillConversation adds n alternating operator/agent messages of equal size.

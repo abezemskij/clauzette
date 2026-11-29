@@ -16,14 +16,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"clauzette/internal/config"
-	"clauzette/internal/gpu"
-	"clauzette/internal/llm"
-	"clauzette/internal/modeldb"
-	"clauzette/internal/ollama"
-	"clauzette/internal/session"
-	"clauzette/internal/textutil"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/gpu"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/modeldb"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 type Deps struct {

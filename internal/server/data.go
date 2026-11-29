@@ -18,9 +18,9 @@ import (
 	"time"
 	"unicode"
 
-	"clauzette/internal/agent"
-	"clauzette/internal/session"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/agent"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 // Data for the web page: lists as JSON, the workspace (read-only), and

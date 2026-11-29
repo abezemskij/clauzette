@@ -3,7 +3,7 @@ package agent
 import (
 	"strings"
 
-	"clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/ollama"
 )
 
 // Quirks are named fixes for models that misbehave in a known way. A profile

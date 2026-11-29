@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 // The agent core never touches the terminal. It reports everything as

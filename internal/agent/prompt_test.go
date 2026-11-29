@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/config"
 )
 
 func TestPromptSharedLayoutAndProjectFiles(t *testing.T) {

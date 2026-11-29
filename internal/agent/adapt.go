@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"clauzette/internal/config"
-	"clauzette/internal/llm"
-	"clauzette/internal/modeldb"
-	"clauzette/internal/ollama"
-	"clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/modeldb"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/textutil"
 )
 
 const (

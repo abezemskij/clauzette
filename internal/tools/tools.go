@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/ollama"
 )
 
 // Risk decides whether a tool needs approval: read-only tools run

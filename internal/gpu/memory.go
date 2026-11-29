@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/config"
 )
 
 // ErrNoMetrics means GPU memory cannot be read: gpu.metrics_url is not set.

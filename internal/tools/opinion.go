@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"clauzette/internal/llm"
-	"clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/ollama"
 )
 
 // Decider is a decision model's server (Ollama's System One API).

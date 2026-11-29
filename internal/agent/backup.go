@@ -26,8 +26,8 @@ import (
 	"strings"
 	"time"
 
-	"clauzette/internal/textutil"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 const (

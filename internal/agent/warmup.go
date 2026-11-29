@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"clauzette/internal/llm"
-	"clauzette/internal/ollama"
-	"clauzette/internal/session"
-	"clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/textutil"
 )
 
 // Warmup prepares Ollama while the operator types the first message:

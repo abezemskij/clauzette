@@ -3,7 +3,7 @@ package control
 import (
 	"fmt"
 
-	"clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/config"
 )
 
 // Status is what a front end shows around the conversation: the banner and

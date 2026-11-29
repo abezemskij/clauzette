@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/textutil"
 )
 
 // FetchPolicy is the runtime allowlist for fetch_url, shared between the tool

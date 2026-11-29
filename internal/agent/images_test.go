@@ -11,11 +11,11 @@ import (
 	"strings"
 	"testing"
 
-	"clauzette/internal/config"
-	"clauzette/internal/llm"
-	"clauzette/internal/ollama"
-	"clauzette/internal/session"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 func pngBytes(t *testing.T, w, h int) []byte {

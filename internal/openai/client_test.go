@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/llm"
 )
 
 // fakeProvider serves /models and /chat/completions. reply writes the SSE

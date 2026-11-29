@@ -10,11 +10,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"clauzette/internal/config"
-	"clauzette/internal/llm"
-	"clauzette/internal/modeldb"
-	"clauzette/internal/openai"
-	"clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/modeldb"
+	"github.com/abezemskij/clauzette/internal/openai"
+	"github.com/abezemskij/clauzette/internal/session"
 )
 
 // Caps is what the active model can do.

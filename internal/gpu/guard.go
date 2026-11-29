@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/config"
 )
 
 type sample struct {

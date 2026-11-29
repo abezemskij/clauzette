@@ -25,7 +25,7 @@ import (
 	"sync"
 	"time"
 
-	"clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/llm"
 )
 
 // Options configures a client.

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"clauzette/internal/llm"
-	"clauzette/internal/ollama"
-	"clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/textutil"
 )
 
 // SwitchModel makes the process use another profile, or a plain installed

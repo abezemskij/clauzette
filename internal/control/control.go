@@ -21,12 +21,12 @@ import (
 	"strings"
 	"time"
 
-	"clauzette/internal/agent"
-	"clauzette/internal/config"
-	"clauzette/internal/llm"
-	"clauzette/internal/session"
-	"clauzette/internal/textutil"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/agent"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 type Options struct {

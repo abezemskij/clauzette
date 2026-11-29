@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"clauzette/internal/config"
-	"clauzette/internal/llm"
-	"clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/ollama"
 )
 
 // Data for front ends that show lists as data rather than as text (the web

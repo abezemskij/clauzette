@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/textutil"
 )
 
 // SearchResult is one hit from a web search.

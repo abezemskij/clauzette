@@ -11,7 +11,7 @@ import (
 	"regexp"
 	"strings"
 
-	"clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/textutil"
 )
 
 // Directories that are listed but never descended into or searched.

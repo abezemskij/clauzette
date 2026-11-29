@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"clauzette/internal/ollama"
-	"clauzette/internal/session"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 const (

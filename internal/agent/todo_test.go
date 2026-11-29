@@ -4,9 +4,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"clauzette/internal/config"
-	"clauzette/internal/session"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 // TestTodosSurviveReload checks that the task plan is persisted in the session

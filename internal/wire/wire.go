@@ -30,9 +30,9 @@ import (
 	"strings"
 	"time"
 
-	"clauzette/internal/agent"
-	"clauzette/internal/control"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/agent"
+	"github.com/abezemskij/clauzette/internal/control"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 // Record kinds, one per View method (plus gap).

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"text/template"
 
-	"clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/config"
 )
 
 //go:embed base_prompt.md

@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/ollama"
 )
 
 // Entry kinds mark messages the harness wrote, as opposed to the operator or the model.

@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"clauzette/internal/llm"
-	"clauzette/internal/ollama"
-	"clauzette/internal/session"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 // Images

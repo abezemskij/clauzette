@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 type Config struct {

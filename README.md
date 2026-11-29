@@ -44,7 +44,13 @@ The core has no terminal code: every front end drives the same controller throug
 
 ## Quick start
 
-**Locally** (Go 1.25+, Ollama on this machine): create `clauzette.local.json` as shown in [Running locally](DETAILS.md#running-locally), then:
+**Install** (Go 1.25+):
+
+```sh
+go install github.com/abezemskij/clauzette/cmd/clauzette@latest
+```
+
+**Locally** (Ollama on this machine): create `clauzette.local.json` as shown in [Running locally](DETAILS.md#running-locally), then from a clone of the repo:
 
 ```sh
 make build && mkdir -p scratch

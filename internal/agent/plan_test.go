@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"clauzette/internal/config"
-	"clauzette/internal/ollama"
-	"clauzette/internal/session"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 func newPlanAgent(t *testing.T, ws *tools.Workspace, ts ...tools.Tool) *Agent {

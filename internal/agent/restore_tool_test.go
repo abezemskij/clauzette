@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 // TestRestoreBackupTool exercises the rogue-only restore_backup tool: it is

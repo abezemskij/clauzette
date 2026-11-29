@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"clauzette/internal/agent"
-	"clauzette/internal/wire"
+	"github.com/abezemskij/clauzette/internal/agent"
+	"github.com/abezemskij/clauzette/internal/wire"
 )
 
 func bare() *Server { return &Server{subs: map[chan wire.Record]struct{}{}} }

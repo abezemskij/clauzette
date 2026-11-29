@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"clauzette/internal/config"
-	"clauzette/internal/session"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 // fakeFetchTool stands in for fetch_url: an Exec tool whose action carries a

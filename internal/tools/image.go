@@ -17,8 +17,8 @@ import (
 	"strings"
 	"sync"
 
-	"clauzette/internal/llm"
-	"clauzette/internal/textutil"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/textutil"
 )
 
 // DefaultImageMaxBytes is the largest image that can be attached.

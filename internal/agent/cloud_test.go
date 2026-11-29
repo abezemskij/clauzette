@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/config"
 )
 
 // fakeCloud is an OpenAI-compatible provider with one free model with

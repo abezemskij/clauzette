@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/llm"
 )
 
 // The message types are defined in package llm and shared with the other

@@ -17,12 +17,12 @@ import (
 	"testing"
 	"time"
 
-	"clauzette/internal/agent"
-	"clauzette/internal/config"
-	"clauzette/internal/gpu"
-	"clauzette/internal/ollama"
-	"clauzette/internal/session"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/agent"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/gpu"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 // The scripted session test drives the whole terminal front end (input,

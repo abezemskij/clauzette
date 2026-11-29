@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"clauzette/internal/agent"
-	"clauzette/internal/config"
-	"clauzette/internal/session"
-	"clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/agent"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/tools"
 )
 
 func TestParsePlanArgs(t *testing.T) {

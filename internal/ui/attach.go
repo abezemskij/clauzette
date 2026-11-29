@@ -10,9 +10,9 @@ import (
 	"syscall"
 	"time"
 
-	"clauzette/internal/config"
-	"clauzette/internal/control"
-	"clauzette/internal/wire"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/control"
+	"github.com/abezemskij/clauzette/internal/wire"
 )
 
 // replayTail is how many records a client shows from before it attached.

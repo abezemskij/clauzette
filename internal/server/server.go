@@ -20,10 +20,10 @@ import (
 	"sync"
 	"time"
 
-	"clauzette/internal/agent"
-	"clauzette/internal/control"
-	"clauzette/internal/session"
-	"clauzette/internal/wire"
+	"github.com/abezemskij/clauzette/internal/agent"
+	"github.com/abezemskij/clauzette/internal/control"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/wire"
 )
 
 // keep is how many records the server holds for clients that reconnect.

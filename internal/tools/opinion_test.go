@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"clauzette/internal/llm"
-	"clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/llm"
+	"github.com/abezemskij/clauzette/internal/ollama"
 )
 
 // fakeAdvisor records the request and answers with a fixed reply.

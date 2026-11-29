@@ -6,8 +6,8 @@ import (
 	"sync"
 	"testing"
 
-	"clauzette/internal/config"
-	"clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/ollama"
 )
 
 func splitterFor(quirk bool, think *bool) *thinkSplitter {

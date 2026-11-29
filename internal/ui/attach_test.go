@@ -18,14 +18,14 @@ import (
 	"testing"
 	"time"
 
-	"clauzette/internal/agent"
-	"clauzette/internal/config"
-	"clauzette/internal/gpu"
-	"clauzette/internal/ollama"
-	"clauzette/internal/server"
-	"clauzette/internal/session"
-	"clauzette/internal/tools"
-	"clauzette/internal/wire"
+	"github.com/abezemskij/clauzette/internal/agent"
+	"github.com/abezemskij/clauzette/internal/config"
+	"github.com/abezemskij/clauzette/internal/gpu"
+	"github.com/abezemskij/clauzette/internal/ollama"
+	"github.com/abezemskij/clauzette/internal/server"
+	"github.com/abezemskij/clauzette/internal/session"
+	"github.com/abezemskij/clauzette/internal/tools"
+	"github.com/abezemskij/clauzette/internal/wire"
 )
 
 // client is an attach client on pipes.
