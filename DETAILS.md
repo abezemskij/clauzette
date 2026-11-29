@@ -19,35 +19,46 @@ The full reference: architecture, building and running (in Kubernetes and locall
 ## Architecture
 
 ```
-ssh master → tmux → kubectl exec -it deploy/clauzette -- clauzette
-                                   │
-                    ┌──────────────┴──────────────┐
-                    │ ui      terminal: input, rendering, Markdown
-                    │ control ! and / commands, approvals, queue, consent
-                    │ agent   session, agent loop, compaction, events
-                    │ tools   read/list/search/write/edit/exec, patch, git, web, fetch, todo, images
-                    │ ollama  streaming client, phased timeouts
-                    │ gpu     exporter sampling, cool-down pauses
-                    └──────────────┬──────────────┘
-                     Service ollama:11434 (Ollama pod on the GPU node)
+ terminal: clauzette (local) or clauzette attach      browser: the web page
+                    │  in serve mode: HTTP API + server-sent events, bearer token
+                    ▼
+     ┌──────────────┴──────────────────────────────────┐
+     │ ui       terminal: input, paste, Markdown, prompt│
+     │ server   clauzette serve: API, events, web page  │
+     │ control  ! and / commands, approvals, queue,     │
+     │          consent, model switches (any front end) │
+     │ agent    session, agent loop, compaction, plan   │
+     │          and rogue modes, prompts, audit log     │
+     │ tools    files, exec, patch, git, web, fetch,    │
+     │          todo, images, opinion (advisors)        │
+     │ llm      ollama · openai (OpenAI-compatible)     │
+     │ gpu      exporter sampling, cool-down pauses     │
+     └──────────────┬───────────────────────┬──────────┘
+                    ▼                       ▼
+          Ollama: the session's model   Ollama: advisors (another server,
+          (or a cloud provider)         e.g. on a second GPU)
 ```
 
-The `agent` package has no terminal code, and neither does `control`, which implements every command once for any front end: the terminal (`ui`) only reads input and draws what `control` reports through a small `View` interface. It reports everything as events and receives approval decisions through a channel, so a network server or web front end could later drive the same core.
+The `agent` package has no terminal code, and neither does `control`, which implements every command once for any front end: the terminal (`ui`) and the server (`server`) only read input and draw what `control` reports through a small `View` interface. The agent reports everything as events and receives approval decisions through a channel; in serve mode those events are streamed to every attached terminal and browser.
 
 The model is stateless: every request sends the full conversation. Each session keeps two lists. The **context** is what the model sees, and it gets compacted. The **transcript** is the complete record and is never shortened. Both live in one JSON file per session, saved after every step.
 
 ```
-cmd/clauzette/      entry point, flags, wiring, "idle" mode for the pod
-internal/config/    JSON config, defaults, validation
-internal/ollama/    /api/chat streaming, load, ps, version
-internal/agent/     agent loop, context and compaction, system prompts, plan and rogue modes, backups, warm-up, audit log
-internal/tools/     tool interface, registry, file tools (read, search, write, edit, mv, delete), exec, apply_patch, read-only git (status/diff/log), web_search, fetch_url, ip_country, todo, view_image and the image store, diff, path confinement
-internal/session/   session model and store
-internal/gpu/       GPU guard
+cmd/clauzette/      entry point, flags, wiring; serve, attach and "idle" mode for the pod
+internal/config/    JSON config, defaults, validation (profiles, providers, advisors)
+internal/llm/       the neutral model interface and message types
+internal/ollama/    /api/chat streaming, load, ps, version, System One (decision models)
+internal/openai/    OpenAI-compatible Chat Completions client (OpenRouter, OpenAI, vLLM, ...)
+internal/agent/     agent loop, context and compaction, system prompts, plan and rogue modes, model switching, /adapt, backups, warm-up, audit log
+internal/tools/     tool interface, registry, file tools (read, search, write, edit, mv, delete), exec, apply_patch, read-only git (status/diff/log), web_search, fetch_url, ip_country, todo, view_image and the image store, opinion and its advisors, diff, path confinement
+internal/session/   session model, store and locks
+internal/modeldb/   what clauzette learns per model (characters per token, /adapt results)
+internal/gpu/       GPU guard and GPU memory readings
 internal/control/   commands, approvals, queue, cloud consent, model switches (front-end neutral)
-internal/server/    clauzette serve: the controller behind an HTTP API
+internal/server/    clauzette serve: the controller behind an HTTP API, the web page (embedded)
 internal/wire/      the protocol between serve and attach, the token
-internal/ui/        terminal front end: input and paste handling, rendering, Markdown, prompt
+internal/ui/        terminal front end: input and paste handling, rendering, Markdown, prompt, attach
+internal/textutil/  small text helpers
 deploy/             Kubernetes manifests
 ```
 
@@ -443,6 +454,18 @@ env:
 
 With `optional: true` the pod also starts without the Secret; cloud models then report the missing key. Keys stay out of what the model sees. Commands it runs (`exec_command`, the git tools) do not inherit the key variables (every `api_key_env`, plus `OPENROUTER_API_KEY` and `OPENAI_API_KEY`). clauzette marks itself non-dumpable at start, so its `/proc/<pid>/environ` belongs to root and a command running as the same user cannot read the keys there either (this also disables core dumps and attaching a debugger as that user). And any key value that turns up in tool output anyway, for example from a `.env` file in the workspace, is replaced with `[redacted NAME]` before it reaches the conversation, the session file or the audit log. Other secrets in files or command output are not recognised: they go wherever the conversation goes. The built-in key variables belong to the built-in servers: a provider or profile with its own `base_url` sends no key unless it names its own `api_key_env`, so a profile pointed at vLLM or a proxy never receives your OpenAI or OpenRouter key. With `free_only`, any model whose price is not zero is refused, both when switching to it and on every request. `/model --online [filter] [--all]` lists OpenRouter's models, free ones unless `--all`, with their context, capabilities and price; `/model openrouter:<id>` switches to one without a profile, with the top-level settings. A cloud model's window is the profile's `num_ctx`, else the top-level `num_ctx`, capped at the provider's limit (several free models advertise a million tokens, which compaction at 75% would turn into very large requests). Capabilities and the limit come from OpenRouter's model list; a plain OpenAI-compatible server only names its models, so tools and thinking are assumed. Rate limits are retried when the wait is short; OpenRouter's daily free-model quota (50 requests a day until $10 of credit has been bought, then 1000) is reported with its reset time instead, since each agent step is one request. Nothing local applies to a cloud model: no `/adapt`, warm-up loading, GPU placement or GPU guard pause, and switching to one leaves the local model loaded. Before the first request to a cloud endpoint (the provider and its server) in a session, clauzette asks, whether the session got there by `/model`, `-profile`, `default_profile`, `-resume` or `/clear`, because from then on the conversation, including the file contents and command output in it, is sent to that provider (some free endpoints may log or train on prompts; OpenRouter has account settings for this). The prompt line shows `cloud: <provider>`.
 
+**Second opinions: `advisors` and the `opinion` tool.** Advisors are other models the agent can ask for a second opinion, for example when you tell it "not sure, ask for a second opinion", or before an important decision it is unsure about. They are not profiles: an advisor never becomes the session's model, and an Ollama advisor can run on its own server:
+
+```json
+"advisors": [
+  { "name": "gemma", "model": "gemma4:12b", "base_url": "http://helper-ollama:11434",
+    "num_ctx": 32768, "think": "off", "use": "broad questions, plans and design" },
+  { "name": "kev", "kind": "decision", "model": "kev:9b-q4_K_M", "base_url": "http://helper-ollama:11434" }
+]
+```
+
+With at least one advisor the agent gets the `opinion` tool. The advisor sees only the question and the context the agent sends, with a short system prompt that asks it to think for itself and to say what is missing; it has no tools and no access to the conversation or the workspace, and its answer comes back as a tool result marked as advice. `form` asks for an answer shape: `open` (the default) for broad questions, `yes_no`, `choice` (with `choices`) or `score` (1 to 5) for narrow ones; an answer that ignores the shape is flagged, so the agent does not read a verdict into it. Without `advisor`, a narrow question goes to a decision model when one is configured and everything else to the first chat advisor; `use` tells the model when to pick which. A decision model (`"kind": "decision"`, such as Kev) does not write text: it runs on Ollama's System One API (`/v1/systemone`; Kev needs Ollama 0.40.4 or later) and answers with probabilities, which the tool reports as such: a yes/no with its probability (flagged as undecided between 0.35 and 0.65), the chosen option with every option's probability (a "none of the options" answer is always added), or a score from 1 to 5. Its input is limited to 64 KiB of text, and `num_ctx`, `think` and `options` do not apply to it. An advisor may set `provider` (`ollama`, `openrouter` or `openai`, as for profiles, with `api_key_env`), `num_ctx` (0: the server's default), `think`, `options`, `keep_alive` and `timeout_seconds` (default 300). An Ollama advisor without `base_url` uses `ollama_url`; if that server keeps only one model loaded, each opinion swaps the session's model out, and clauzette warns at start. Two modes decide how much of the agent's own thinking the advisor sees. In `independent` mode it gets the facts and the question only, so its answer is its own; in `critique` mode it also gets the agent's `draft` (its proposed answer or plan) and is asked to find what is wrong with it. The agent keeps its view in the separate `draft` argument, and in independent mode that argument is never sent, whatever the agent asks for. `advisor_mode` sets the mode: `auto` (the default) lets the agent choose per call (critique when it sends a draft, independent otherwise), while `independent` or `critique` holds for every call, which is useful in rogue mode, when nobody watches the calls; under a fixed `critique` a call without a draft is refused. `/advisor mode <mode>` (and the web page's Advisors menu) changes it at run time, kept across restarts, and each result says which mode was used. `/advisor` lists the advisors; `/advisor <name>` lists the models installed on its server, `/advisor <name> <model>` switches it to one of them, `on`/`off` switches it on or off (an advisor that is off is skipped; named, it refuses), and `reset` returns it to the config. The web page has the same as an Advisors menu. The choices are kept in `<sessions_dir>/advisors.json` across restarts; the tool's description names the advisors but not their models, so a switch does not change the prompt. While every advisor is local the tool runs without approval; with a cloud advisor configured every call asks first, since the question and its context leave the cluster.
+
 **Finding the largest context: `/adapt`.** `/adapt <profile or model>` measures the largest context with which a model stays entirely on the GPU, and profiles with `"num_ctx": "fit"` use it from then on (capped by `max_ctx`). Run it by hand, once per model and whenever the GPU or Ollama's settings change; it is not done automatically. It unloads every loaded model, whoever loaded it, and refuses if VRAM is still in use afterwards (something outside Ollama holds the GPU, so the result would be too small). Then it loads the model at 100%, 75%, 50% and 25% of its native context, largest first, and searches in 8k steps between the largest size that fit and the smallest that did not. A size fits when Ollama keeps all of the model on the GPU (it does not fail when a model is too big; it quietly moves layers to the CPU) and at most 97% of VRAM is in use. That takes a handful of loads, usually from the page cache. `--verify` also runs one request filling about 90% of the result, which shows that it really runs and how long a full context takes to process. Afterwards the active profile is loaded again, with its new window if it uses `"fit"`; `!c` stops it at any time and also reloads the active profile. Results are kept in `models_file` per set of weights (Modelfile variants of one model share them); `/adapt` lists them, `/adapt <name> set <tokens>` pins a value and `/adapt <name> forget` drops it (both apply from the next start or `/model` switch). Each later load with an adapted value is checked against the measurements: if the model no longer fits fully on the GPU, loads at a clearly different size (a changed KV cache type, say) or the GPU's memory differs, the value is marked stale and not used again until `/adapt` runs; a new Ollama version only warns.
 
 GPU memory comes from the exporter at `gpu.metrics_url`, the same one the GPU guard reads; only the URL is needed, not `gpu.enabled`. The defaults fit the DCGM exporter (`DCGM_FI_DEV_FB_USED` and `_FREE`, in MiB). For an nvidia-smi based exporter such as `nvidia_gpu_exporter`, set `"mem_used_metric": "nvidia_smi_memory_used_bytes"`, `"mem_total_metric": "nvidia_smi_memory_total_bytes"`, `"mem_free_metric": ""` and `"mem_scale": 1`. Without memory metrics, `/adapt` still works, but checks only that the model stays on the GPU, without the 97% margin.
@@ -455,10 +478,13 @@ Two limits. `shared_access` binds the file tools only: `exec_command` runs a nor
 
 ## Security model
 
-The agent can only do what the pod allows. The manifests run it as a non-root user with a read-only root filesystem, no Linux capabilities, and no Kubernetes API token. Outbound network access is not limited at the network layer: the shipped NetworkPolicy (`deploy/30-networkpolicy.yaml`) allows DNS, the in-cluster backends and the public Internet while denying the rest of the cluster, but it is enforced only by a policy-capable CNI (Calico, Cilium); under flannel it is inert, and containment is app-layer (`fetch_url`'s allowlist and SSRF guard, command approvals, the rogue-mode budget). File access is confined to the workspace, writes and commands need approval, and every tool call is appended to the audit log on the state volume (inside `kubectl exec`, the program's output goes to your terminal, not to the pod log). With a cloud profile, the conversation leaves the cluster: everything in it, including file contents and command output, goes to the provider; clauzette asks before the first request to each cloud endpoint in a session. API keys are kept from the model's commands and redacted from tool output (see Cloud models).
+The agent can only do what the pod allows. The manifests run it as a non-root user with a read-only root filesystem, no Linux capabilities, and no Kubernetes API token. Outbound network access is not limited at the network layer: the shipped NetworkPolicy (`deploy/30-networkpolicy.yaml`) allows DNS, the in-cluster backends and the public Internet while denying the rest of the cluster, but it is enforced only by a policy-capable CNI (Calico, Cilium); under flannel it is inert, and containment is app-layer (`fetch_url`'s allowlist and SSRF guard, command approvals, the rogue-mode budget). File access is confined to the workspace, writes and commands need approval, and every tool call is appended to the audit log on the state volume (inside `kubectl exec`, the program's output goes to your terminal, not to the pod log). With a cloud profile, the conversation leaves the cluster: everything in it, including file contents and command output, goes to the provider; clauzette asks before the first request to each cloud endpoint in a session, and before every second opinion when a cloud advisor is configured. API keys are kept from the model's commands and redacted from tool output (see Cloud models).
 
 Treat three choices deliberately. Opening internet access lets commands install packages, and also lets a prompt-injected command send data out. `auto_approve` for `exec_command` removes your last checkpoint, and so does rogue mode. Running locally drops the pod's limits altogether (see [Running locally](#running-locally)).
 
 ## Not built yet
 
-A separate client binary for machines that do not run clauzette itself. The event-based core is designed so these can be added without changing the agent loop.
+- A separate, smaller client binary for machines that only attach (today `clauzette attach` is the same binary).
+- Delegating whole tasks to other models (workers in their own git worktree, with tests as the gate), building on the advisors of the opinion tool.
+
+The event-based core is designed so these can be added without changing the agent loop.

@@ -124,3 +124,49 @@ func TestPromptWebTools(t *testing.T) {
 		t.Fatalf("no web tools, but the environment claims web access:\n%s", sys)
 	}
 }
+
+func TestPromptUploadsAndInternet(t *testing.T) {
+	root := t.TempDir()
+	plain, _, err := BuildSystemPrompt(config.Defaults(), PromptData{Workspace: root, Tools: []string{"read_file"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain, "uploads/") || !strings.Contains(plain, "shell commands have no network access") {
+		t.Fatalf("without the web page there are no uploads; internet_access off says so:\n%s", plain)
+	}
+	web, _, err := BuildSystemPrompt(config.Defaults(), PromptData{Workspace: root, Tools: []string{"read_file"}, Uploads: true, Internet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(web, "uploads from the web page are saved in uploads/") || !strings.Contains(web, "shell commands can reach the network") {
+		t.Fatalf("serve mode with the web page, internet on:\n%s", web)
+	}
+	if strings.Contains(web, "\n\n- Context window") || strings.Contains(web, ".\n- Files the operator") == false {
+		t.Fatalf("the uploads line must sit in the list without blank lines:\n%s", web)
+	}
+}
+
+func TestRoguePromptMentionsOpinionOnlyWhenPresent(t *testing.T) {
+	root := t.TempDir()
+	without, _, err := BuildSystemPrompt(config.Defaults(), PromptData{Workspace: root, Rogue: true, Tools: []string{"read_file"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	with, _, err := BuildSystemPrompt(config.Defaults(), PromptData{Workspace: root, Rogue: true, Tools: []string{"opinion", "read_file"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(without, "advisor") || !strings.Contains(without, "Nobody answers questions while you work") {
+		t.Fatalf("without advisors rogue mode picks the most reasonable reading:\n%s", without)
+	}
+	if !strings.Contains(with, "advisors of the opinion tool stand in for them") || !strings.Contains(with, "Ask an advisor rather than guess") || strings.Contains(with, "Nobody answers questions") {
+		t.Fatalf("with advisors they stand in for the operator:\n%s", with)
+	}
+	if strings.Contains(with, "\n\n- The operator") || strings.Contains(with, "\n\n- Ask an advisor") || strings.Contains(with, "{{") {
+		t.Fatalf("the lines must sit in their lists:\n%s", with)
+	}
+	normal, _, _ := BuildSystemPrompt(config.Defaults(), PromptData{Workspace: root, Tools: []string{"opinion"}})
+	if strings.Contains(normal, "stand in for") {
+		t.Fatal("the normal prompt leaves the opinion tool to its description")
+	}
+}

@@ -31,7 +31,8 @@ type Status struct {
 	Plan           bool   `json:"plan"`
 	PlanPending    int    `json:"plan_pending"`
 	FetchGate      bool   `json:"fetch_gate"`
-	Todos          int    `json:"todos"` // items in the agent's task plan
+	Todos          int    `json:"todos"`    // items in the agent's task plan
+	Advisors       int    `json:"advisors"` // advisors configured for the opinion tool
 }
 
 func (c *Controller) Status() Status {
@@ -54,6 +55,10 @@ func (c *Controller) Status() Status {
 		if ws.HasAgentDir() {
 			where = fmt.Sprintf("%s (shared %s: %s)", ws.Root, ws.Share, ws.Access)
 		}
+	}
+	advisors := 0
+	if o := c.opt.Deps.Opinion; o != nil {
+		advisors = len(o.List())
 	}
 	todos := 0
 	if t := c.opt.Deps.Todos; t != nil {
@@ -83,5 +88,6 @@ func (c *Controller) Status() Status {
 		PlanPending:    a.PlanPending(),
 		FetchGate:      a.FetchGate(),
 		Todos:          todos,
+		Advisors:       advisors,
 	}
 }

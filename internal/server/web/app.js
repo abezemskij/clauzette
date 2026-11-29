@@ -428,6 +428,7 @@ function drawStatus() {
   if (!s) return;
   $("models-btn").textContent = s.model + " ▾";
   $("models-btn").title = s.model + " @ " + s.server;
+  $("advisors-btn").hidden = !s.advisors;
   $("sessions-btn").textContent = "Session " + s.session + " ▾";
   const box = $("status");
   box.replaceChildren();
@@ -630,7 +631,7 @@ function remember(text) {
 
 // command suggestions for / and ! at the start of the input
 const commands = [
-  ["/help", "all commands"], ["/context", "context usage"], ["/compact", "compact now, [percent]"], ["/undo", "drop the last exchange"],
+  ["/help", "all commands"], ["/advisor", "second-opinion models: list, switch, on/off"], ["/context", "context usage"], ["/compact", "compact now, [percent]"], ["/undo", "drop the last exchange"],
   ["/retry", "resend your last message"], ["/image", "<path> [question]: ask about an image"], ["/sessions", "list sessions"],
   ["/new", "start a new session"], ["/load", "<id>: switch session"], ["/clear", "discard this conversation"],
   ["/model", "[name]: list or switch models"], ["/adapt", "[name]: fit the context to the GPU"], ["/system-prompt", "[reload]"],
@@ -708,7 +709,7 @@ for (const b of document.querySelectorAll("[data-send]")) b.addEventListener("cl
 // ------------------------------------------------------------- popovers
 
 function closePopovers(except) {
-  for (const id of ["sessions-menu", "models-menu", "suggest"]) if (id !== except) $(id).hidden = true;
+  for (const id of ["sessions-menu", "models-menu", "advisors-menu", "suggest"]) if (id !== except) $(id).hidden = true;
 }
 document.addEventListener("click", (e) => {
   if (!e.target.closest(".popover, .menu-btn, #input")) closePopovers();
@@ -777,6 +778,47 @@ $("models-btn").addEventListener("click", async (e) => {
   } catch (err) {
     if (err instanceof Unauthorized) return unauthorized();
     menu.replaceChildren(el("div", "sect", "could not list models: " + err.message));
+  }
+});
+
+// The advisors menu: each advisor with the models on its server. A click
+// sends /advisor, so the change shows in the log and in attached terminals.
+$("advisors-btn").addEventListener("click", async (e) => {
+  const menu = $("advisors-menu");
+  if (!menu.hidden) { menu.hidden = true; return; }
+  closePopovers("advisors-menu");
+  placeUnder(menu, e.currentTarget);
+  menu.replaceChildren(el("div", "sect", "asking the advisors' servers…"));
+  menu.hidden = false;
+  const run = (cmd) => { menu.hidden = true; send(cmd, false); };
+  try {
+    const d = await apiJSON("/api/advisors");
+    menu.replaceChildren();
+    for (const a of d.advisors) {
+      const head = el("div", "sect", a.name + " · " + (a.kind === "decision" ? "decision model" : "chat model") + (a.off ? " · off" : ""));
+      head.title = a.where;
+      menu.appendChild(head);
+      const models = a.models.length ? a.models.slice() : [a.model];
+      if (!models.includes(a.model)) models.unshift(a.model);
+      for (const m of models) {
+        const b = button(m, "item" + (m === a.model ? " current" : ""), () => { if (m !== a.model) run("/advisor " + a.name + " " + m); else menu.hidden = true; });
+        if (m === a.default_model) b.appendChild(el("span", "sub", "config"));
+        menu.appendChild(b);
+      }
+      if (a.error) menu.appendChild(el("div", "sect", "models could not be listed: " + a.error));
+      menu.appendChild(button(a.off ? "switch " + a.name + " on" : "switch " + a.name + " off", "item", () => run("/advisor " + a.name + (a.off ? " on" : " off"))));
+      if (a.model !== a.default_model || a.off) menu.appendChild(button("back to the config (" + a.default_model + ")", "item", () => run("/advisor " + a.name + " reset")));
+    }
+    menu.appendChild(el("div", "sect", "mode: how the agent asks"));
+    for (const [m, sub] of [["auto", "the agent chooses per call"], ["independent", "advisors never see its view"], ["critique", "advisors review its draft"]]) {
+      const b = button(m, "item" + (m === d.mode ? " current" : ""), () => { if (m !== d.mode) run("/advisor mode " + m); else menu.hidden = true; });
+      b.appendChild(el("span", "sub", sub));
+      menu.appendChild(b);
+    }
+    menu.appendChild(el("div", "sect", "the server lists all its models; pick one that fits the advisor's kind"));
+  } catch (err) {
+    if (err instanceof Unauthorized) return unauthorized();
+    menu.replaceChildren(el("div", "sect", "could not list advisors: " + err.message));
   }
 });
 
@@ -888,6 +930,12 @@ async function loadFiles(dir) {
       li.appendChild(el("span", "", f.dir ? "📁" : "📄"));
       li.appendChild(el("span", "fname", f.name + (f.link ? " →" : "")));
       if (!f.dir) li.appendChild(el("span", "fsize", humanBytes(f.size)));
+      if (!f.dir && !f.link) {
+        const dl = li.appendChild(el("button", "dl", "⬇"));
+        dl.type = "button";
+        dl.title = "download " + f.name;
+        dl.addEventListener("click", (e) => { e.stopPropagation(); downloadFile(joinPath(cwd, f.name)); });
+      }
       li.title = new Date(f.modified).toLocaleString();
       li.addEventListener("click", () => f.dir ? loadFiles(joinPath(cwd, f.name)) : viewFile(joinPath(cwd, f.name)));
     }
@@ -909,6 +957,7 @@ async function viewFile(path) {
   viewing = path;
   $("viewer-diff").hidden = false;
   $("viewer-mention").hidden = false;
+  $("viewer-download").hidden = false;
   showViewer(path, el("p", "dim", "loading…"));
   try {
     const resp = await api("GET", "/api/file?path=" + encodeURIComponent(path));
@@ -935,10 +984,32 @@ async function viewFile(path) {
   }
 }
 
+// downloadFile saves a workspace file on this device. It is fetched with
+// the token in the header and saved from a blob, so the token never goes
+// into a URL, the history or a server log.
+async function downloadFile(path) {
+  const name = path.split("/").pop() || "download";
+  try {
+    const blob = await (await api("GET", "/api/download?path=" + encodeURIComponent(path))).blob();
+    const url = URL.createObjectURL(blob);
+    const a = el("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (err) {
+    if (err instanceof Unauthorized) return unauthorized();
+    line("err", "✗ download " + path + ": " + err.message);
+  }
+}
+
 async function showDiff(path, stat) {
   const title = stat ? "changes in the workspace (git diff --stat)" : "git diff " + path;
   $("viewer-diff").hidden = !!stat;
   $("viewer-mention").hidden = !!stat;
+  $("viewer-download").hidden = !!stat;
   showViewer(title, el("p", "dim", "loading…"));
   try {
     const q = stat ? "stat=1" : "path=" + encodeURIComponent(path);
@@ -950,6 +1021,7 @@ async function showDiff(path, stat) {
   }
 }
 
+$("viewer-download").addEventListener("click", () => viewing && downloadFile(viewing));
 $("viewer-diff").addEventListener("click", () => viewing && showDiff(viewing, false));
 $("viewer-mention").addEventListener("click", () => viewing && insertText(viewing));
 $("viewer-close").addEventListener("click", () => { $("viewer").hidden = true; if (objectURL) URL.revokeObjectURL(objectURL); objectURL = null; viewing = null; });

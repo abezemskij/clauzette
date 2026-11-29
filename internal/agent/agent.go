@@ -37,6 +37,7 @@ type Deps struct {
 	Audit    *Audit
 	WS       *tools.Workspace   // lets safe-mode restore mark restored files as read
 	Todos    *tools.TodoList    // the agent's task plan, shared with the todo tools
+	Opinion  *tools.Opinion     // the opinion tool and its advisors; nil without advisors
 	Fetch    *tools.FetchPolicy // the fetch_url allowlist, shared with the fetch tool
 	Images   *tools.ImageStore  // attached images, shared with the view_image tool; nil = no images
 }

@@ -16,11 +16,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"clauzette/internal/agent"
+	"clauzette/internal/config"
 	"clauzette/internal/llm"
 	"clauzette/internal/session"
 	"clauzette/internal/textutil"
@@ -557,6 +559,8 @@ func (c *Controller) slash(cmd string) bool {
 		c.model(args)
 	case "/adapt":
 		c.adapt(args)
+	case "/advisor", "/advisors":
+		c.advisor(args)
 	case "/gpu":
 		c.view.Block(c.opt.Deps.Guard.Report())
 	case "/approvals":
@@ -1314,4 +1318,110 @@ func (c *Controller) releaseLock() {
 		c.unlock()
 		c.unlock = nil
 	}
+}
+
+var modeHelp = map[string]string{
+	tools.ModeAuto:        "the agent chooses per call",
+	tools.ModeIndependent: "advisors never see the agent's own view",
+	tools.ModeCritique:    "advisors review the agent's draft",
+}
+
+// advisor lists the opinion tool's advisors, switches one to another model
+// installed on its server, or switches it off and on.
+func (c *Controller) advisor(args []string) {
+	o := c.opt.Deps.Opinion
+	if o == nil {
+		c.infof("no advisors are configured (config: advisors); the opinion tool is off")
+		return
+	}
+	if len(args) == 0 {
+		var b strings.Builder
+		b.WriteString("Advisors (the opinion tool):\n")
+		for _, a := range o.List() {
+			state := "on"
+			if a.Off {
+				state = "off"
+			}
+			model := a.Model
+			if a.Model != a.DefaultModel {
+				model += " (config: " + a.DefaultModel + ")"
+			}
+			fmt.Fprintf(&b, "  %-10s %-8s %-3s  %s on %s\n", a.Name, a.Kind, state, model, a.Where)
+		}
+		fmt.Fprintf(&b, "Mode: %s (%s)\n", o.CurrentMode(), modeHelp[o.CurrentMode()])
+		b.WriteString("/advisor <name> <model> | on | off | reset   /advisor mode auto | independent | critique")
+		c.view.Block(b.String())
+		return
+	}
+	if strings.EqualFold(args[0], "mode") {
+		if len(args) == 1 {
+			c.infof("opinion mode: %s (%s)", o.CurrentMode(), modeHelp[o.CurrentMode()])
+			return
+		}
+		m := strings.ToLower(args[1])
+		if err := o.SetMode(m); err != nil {
+			c.warnf("%v", err)
+			return
+		}
+		c.infof("opinion mode: %s (%s)", m, modeHelp[m])
+		c.view.RefreshPrompt()
+		return
+	}
+	name := args[0]
+	a, ok := o.Find(name)
+	if !ok {
+		var names []string
+		for _, x := range o.List() {
+			names = append(names, x.Name)
+		}
+		c.warnf("unknown advisor %q (configured: %s)", name, strings.Join(names, ", "))
+		return
+	}
+	if len(args) == 1 {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		list, err := o.Models(ctx, name)
+		if err != nil {
+			c.warnf("%s: cannot list the models on %s: %v", name, a.Where, err)
+			return
+		}
+		c.view.Block(fmt.Sprintf("Models on %s (advisor %s uses %s):\n  %s", a.Where, name, a.Model, strings.Join(list, "\n  ")))
+		return
+	}
+	var err error
+	switch arg := args[1]; strings.ToLower(arg) {
+	case "on", "off":
+		if err = o.SetOff(name, strings.EqualFold(arg, "off")); err == nil {
+			c.infof("advisor %s is %s", name, strings.ToLower(arg))
+		}
+	case "reset":
+		if err = o.SetModel(name, ""); err == nil {
+			err = o.SetOff(name, false)
+		}
+		if err == nil {
+			c.infof("advisor %s is back to its config: %s, on", name, a.DefaultModel)
+		}
+	default:
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		list, lerr := o.Models(ctx, name)
+		if lerr == nil && !slices.Contains(list, arg) {
+			c.warnf("%s is not installed on %s (installed: %s)", arg, a.Where, strings.Join(list, ", "))
+			return
+		}
+		if err = o.SetModel(name, arg); err == nil {
+			msg := fmt.Sprintf("advisor %s now uses %s", name, arg)
+			if lerr != nil {
+				msg += fmt.Sprintf(" (not checked: cannot list the models on %s: %v)", a.Where, lerr)
+			}
+			if a.Kind == config.AdvisorDecision {
+				msg += "; it must be a decision model (System One)"
+			}
+			c.infof("%s", msg)
+		}
+	}
+	if err != nil {
+		c.warnf("%v", err)
+	}
+	c.view.RefreshPrompt()
 }

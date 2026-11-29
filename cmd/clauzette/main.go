@@ -19,14 +19,18 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"clauzette/internal/agent"
 	"clauzette/internal/config"
 	"clauzette/internal/gpu"
+	"clauzette/internal/llm"
 	"clauzette/internal/modeldb"
 	"clauzette/internal/ollama"
+	"clauzette/internal/openai"
 	"clauzette/internal/server"
 	"clauzette/internal/session"
 	"clauzette/internal/textutil"
@@ -118,7 +122,8 @@ func run(mode, cfgFlag string, resume bool, sessionID, profileFlag string, list,
 	todos := tools.NewTodoList()
 	fetchPolicy := tools.NewFetchPolicy(cfg.Tools.FetchAllowlist, cfg.Tools.FetchAllowedHosts)
 	images := tools.NewImageStore(store.ImageDir(), cfg.Tools.ImageMaxBytes)
-	reg := buildRegistry(cfg, ws, todos, fetchPolicy, images)
+	opinion := buildOpinion(cfg, filepath.Join(store.Dir, "advisors.json"))
+	reg := buildRegistry(cfg, ws, todos, fetchPolicy, images, opinion)
 	client := ollama.New(cfg.OllamaURL, ollama.Timeouts{
 		Connect:    secs(cfg.Timeouts.ConnectSeconds),
 		FirstToken: secs(cfg.Timeouts.FirstTokenSeconds),
@@ -167,13 +172,18 @@ func run(mode, cfgFlag string, resume bool, sessionID, profileFlag string, list,
 		return err
 	}
 	notes = append(notes, pnotes...)
+	for _, a := range cfg.Advisors {
+		if name, pc := cfg.AdvisorServer(a); name == "ollama" && pc.BaseURL == strings.TrimRight(cfg.OllamaURL, "/") && a.Model != profile.Model {
+			notes = append(notes, fmt.Sprintf("advisor %s uses the session's Ollama server with another model: if that server keeps one model loaded, each opinion swaps the session's model out (give the advisor its own server with base_url)", a.Name))
+		}
+	}
 	db, err := modeldb.Open(cfg.ModelsFile)
 	if err != nil {
 		notes = append(notes, err.Error())
 	}
 	models := agent.NewModels(cfg, db, profile)
 
-	deps := agent.Deps{Cfg: cfg, Client: client, Models: models, Registry: reg, Store: store, Guard: guard, GPUMem: gpu.NewMemory(cfg.GPU), Audit: audit, WS: ws, Todos: todos, Fetch: fetchPolicy, Images: images}
+	deps := agent.Deps{Cfg: cfg, Client: client, Models: models, Registry: reg, Store: store, Guard: guard, GPUMem: gpu.NewMemory(cfg.GPU), Audit: audit, WS: ws, Todos: todos, Opinion: opinion, Fetch: fetchPolicy, Images: images}
 	// buildPrompts assembles the three system prompts (normal, rogue mode,
 	// and chat-only for a model without tools), so a session can switch
 	// without rebuilding.
@@ -188,6 +198,7 @@ func run(mode, cfgFlag string, resume bool, sessionID, profileFlag string, list,
 			Shell:        cfg.Tools.Shell,
 			Tools:        reg.Names(),
 			Internet:     cfg.Prompt.InternetAccess,
+			Uploads:      mode == "serve" && cfg.Server.Web,
 			NumCtx:       act.NumCtx,
 		}
 		var p agent.Prompts
@@ -267,7 +278,7 @@ func shareFor(ws *tools.Workspace) string {
 	return ""
 }
 
-func buildRegistry(cfg *config.Config, ws *tools.Workspace, todos *tools.TodoList, fetchPolicy *tools.FetchPolicy, images *tools.ImageStore) *tools.Registry {
+func buildRegistry(cfg *config.Config, ws *tools.Workspace, todos *tools.TodoList, fetchPolicy *tools.FetchPolicy, images *tools.ImageStore, opinion *tools.Opinion) *tools.Registry {
 	t := cfg.Tools
 	tools.HideEnv(append(cfg.KeyEnvNames(), wire.TokenEnv)...) // API keys and the server token stay out of commands
 	all := []tools.Tool{
@@ -300,6 +311,9 @@ func buildRegistry(cfg *config.Config, ws *tools.Workspace, todos *tools.TodoLis
 		&tools.TodoWrite{List: todos},
 		&tools.TodoRead{List: todos},
 		&tools.ViewImage{WS: ws, Store: images}, // offered only to a model with vision
+	}
+	if opinion != nil {
+		all = append(all, opinion)
 	}
 	if cfg.Search.Provider == "searxng" {
 		all = append(all, &tools.WebSearch{
@@ -348,6 +362,65 @@ func idle() {
 }
 
 func secs(n int) time.Duration { return time.Duration(n) * time.Second }
+
+// buildOpinion is the opinion tool with the configured advisors and the
+// operator's saved choices, or nil without advisors.
+func buildOpinion(cfg *config.Config, stateFile string) *tools.Opinion {
+	advisors := buildAdvisors(cfg)
+	if len(advisors) == 0 {
+		return nil
+	}
+	o := &tools.Opinion{Advisors: advisors, MaxOutput: cfg.Tools.MaxOutputBytes, StateFile: stateFile, Mode: cfg.AdvisorMode}
+	if err := o.LoadState(); err != nil {
+		fmt.Fprintf(os.Stderr, "clauzette: the saved advisor choices are ignored: %v\n", err)
+	}
+	return o
+}
+
+// buildAdvisors connects the configured advisors for the opinion tool. Each
+// gets its own client: an Ollama advisor may run on another server than
+// the session's model.
+func buildAdvisors(cfg *config.Config) []tools.Advisor {
+	t := cfg.Timeouts
+	var out []tools.Advisor
+	for _, a := range cfg.Advisors {
+		name, pc := cfg.AdvisorServer(a)
+		var b llm.Backend
+		var d tools.Decider
+		if name == "ollama" {
+			oc := ollama.New(pc.BaseURL, ollama.Timeouts{
+				Connect: secs(t.ConnectSeconds), FirstToken: secs(t.FirstTokenSeconds),
+				InterToken: secs(t.InterTokenSeconds), Load: secs(t.LoadSeconds),
+			})
+			b, d = oc, oc
+		} else {
+			b = openai.New(openai.Options{
+				Name: name, BaseURL: pc.BaseURL, APIKey: os.Getenv(pc.APIKeyEnv), KeyEnv: pc.APIKeyEnv, FreeOnly: pc.FreeOnly,
+				Timeouts: llm.Timeouts{Connect: secs(t.ConnectSeconds), FirstToken: secs(t.FirstTokenSeconds), InterToken: secs(t.InterTokenSeconds)},
+			})
+		}
+		var think *bool
+		switch a.Think {
+		case "on", "off":
+			v := a.Think == "on"
+			think = &v
+		}
+		kind := a.Kind
+		if kind == "" {
+			kind = config.AdvisorChat
+		}
+		cloud := ""
+		if name != "ollama" {
+			cloud = name
+		}
+		out = append(out, tools.Advisor{
+			Name: a.Name, Kind: kind, Model: a.Model, DefaultModel: a.Model, Where: pc.BaseURL, Cloud: cloud, Use: a.Use, Backend: b, Decider: d,
+			NumCtx: a.NumCtx, Think: think, Options: a.Options, KeepAlive: a.KeepAlive,
+			Timeout: secs(a.TimeoutSeconds),
+		})
+	}
+	return out
+}
 
 // serve runs the session behind the HTTP API until SIGINT or SIGTERM.
 func serve(ctx context.Context, cfg *config.Config, opts ui.Options, sess *session.Session) error {

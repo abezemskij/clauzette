@@ -5,6 +5,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -132,6 +133,39 @@ func (a Args) Bool(name string, def bool) (bool, error) {
 		return b, nil
 	}
 	return false, fmt.Errorf("argument %q must be true or false", name)
+}
+
+// StrList is a list of strings. A JSON array passed as a string (models do
+// that) is accepted too.
+func (a Args) StrList(name string) ([]string, error) {
+	v, ok := a[name]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	if s, isStr := v.(string); isStr {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return nil, nil
+		}
+		var list []any
+		if err := json.Unmarshal([]byte(s), &list); err != nil {
+			return nil, fmt.Errorf("argument %q must be a list of strings", name)
+		}
+		v = list
+	}
+	list, ok := v.([]any)
+	if !ok {
+		return nil, fmt.Errorf("argument %q must be a list of strings", name)
+	}
+	out := make([]string, 0, len(list))
+	for _, e := range list {
+		s, ok := e.(string)
+		if !ok {
+			return nil, fmt.Errorf("argument %q must be a list of strings", name)
+		}
+		out = append(out, s)
+	}
+	return out, nil
 }
 
 // Registry holds the enabled tools, always in name order. A stable order

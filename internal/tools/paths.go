@@ -277,6 +277,7 @@ func (l Loc) FS() fs.FS { return l.root.FS() }
 func (l Loc) Stat() (fs.FileInfo, error)  { return l.root.Stat(l.Name) }
 func (l Loc) Lstat() (fs.FileInfo, error) { return l.root.Lstat(l.Name) }
 func (l Loc) ReadFile() ([]byte, error)   { return l.root.ReadFile(l.Name) }
+func (l Loc) Open() (*os.File, error)     { return l.root.Open(l.Name) }
 func (l Loc) Readlink() (string, error)   { return l.root.Readlink(l.Name) }
 func (l Loc) ReadDir() ([]fs.DirEntry, error) {
 	return fs.ReadDir(l.root.FS(), l.Name)

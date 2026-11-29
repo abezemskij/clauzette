@@ -13,6 +13,7 @@
   <span class="title">Clauzette</span>
   <button type="button" id="sessions-btn" class="menu-btn" title="Sessions">Session ▾</button>
   <button type="button" id="models-btn" class="menu-btn" title="Model">Model ▾</button>
+  <button type="button" id="advisors-btn" class="menu-btn" title="Advisors: the models the agent asks for a second opinion" hidden>Advisors ▾</button>
   <span class="spacer"></span>
   <button type="button" id="notify-btn" class="icon-btn" title="Notify me when the agent needs me or finishes">🔕</button>
   <button type="button" id="panel-btn" class="icon-btn" title="Todo, plan and files">☰</button>
@@ -20,6 +21,7 @@
 </header>
 <div id="sessions-menu" class="popover" hidden></div>
 <div id="models-menu" class="popover" hidden></div>
+<div id="advisors-menu" class="popover" hidden></div>
 
 <section id="login" hidden>
   <form id="login-form">
@@ -80,6 +82,7 @@
       <ul id="file-list"></ul>
       <div id="viewer" hidden>
         <div class="viewer-head"><span id="viewer-name" class="mono"></span>
+          <button type="button" class="small" id="viewer-download" title="save the file to this device">Download</button>
           <button type="button" class="small" id="viewer-diff">Diff</button>
           <button type="button" class="small" id="viewer-mention" title="put the path into your message">Mention</button>
           <button type="button" class="small" id="viewer-close">✕</button></div>

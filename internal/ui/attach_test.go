@@ -94,7 +94,10 @@ func TestServeAndAttach(t *testing.T) {
 	profile, _ := cfg.FindProfile(cfg.DefaultProfileName())
 	models := agent.NewModels(cfg, nil, profile)
 	reg := tools.NewRegistry(&tools.WriteFile{WS: ws})
-	deps := agent.Deps{Cfg: cfg, Client: client, Models: models, Registry: reg, Store: store, Guard: gpu.New(cfg.GPU), WS: ws, Todos: tools.NewTodoList()}
+	opinion := &tools.Opinion{StateFile: filepath.Join(root, "advisors.json"), Advisors: []tools.Advisor{
+		{Name: "gemma", Kind: "chat", Model: "gemma4:12b", DefaultModel: "gemma4:12b", Where: ollamaSrv.URL, Backend: client},
+	}}
+	deps := agent.Deps{Cfg: cfg, Client: client, Models: models, Registry: reg, Store: store, Guard: gpu.New(cfg.GPU), WS: ws, Todos: tools.NewTodoList(), Opinion: opinion}
 	sess := &session.Session{ID: "SRV", Model: "testmodel:latest", System: "NORMAL", SystemRogue: "ROGUE", SystemChat: "CHAT"}
 	store.Save(sess)
 	unlock, err := store.Lock(sess.ID)
@@ -195,6 +198,26 @@ func TestServeAndAttach(t *testing.T) {
 	if body := get("/api/models", 200); !strings.Contains(body, `"name":"default"`) || !strings.Contains(body, `"active":true`) {
 		t.Fatalf("models: %s", body)
 	}
+	// advisors: listed with the models on their server, switched with /advisor
+	if body := get("/api/advisors", 200); !strings.Contains(body, `"name":"gemma"`) || !strings.Contains(body, `"models":["testmodel:latest"]`) || !strings.Contains(body, `"default_model":"gemma4:12b"`) {
+		t.Fatalf("advisors: %s", body)
+	}
+	if st, _ := wc.State(context.Background()); st.Advisors != 1 {
+		t.Fatalf("the status must count the advisors: %+v", st)
+	}
+	b.send("/advisor gemma nope:1b", `nope:1b is not installed on [\s\S]*testmodel:latest[\s\S]*`+promptRE)
+	b.send("/advisor gemma testmodel:latest", `advisor gemma now uses testmodel:latest[\s\S]*`+promptRE)
+	b.send("/advisor gemma off", `advisor gemma is off[\s\S]*`+promptRE)
+	b.send("/advisor", `gemma\s+chat\s+off\s+testmodel:latest \(config: gemma4:12b\)[\s\S]*`+promptRE)
+	if saved, err := os.ReadFile(filepath.Join(root, "advisors.json")); err != nil || !strings.Contains(string(saved), `"model": "testmodel:latest"`) || !strings.Contains(string(saved), `"off": true`) {
+		t.Fatalf("the choice must be saved: %v %s", err, saved)
+	}
+	b.send("/advisor gemma reset", `back to its config: gemma4:12b, on[\s\S]*`+promptRE)
+	b.send("/advisor mode independent", `opinion mode: independent \(advisors never see the agent's own view\)[\s\S]*`+promptRE)
+	if body := get("/api/advisors", 200); !strings.Contains(body, `"mode":"independent"`) {
+		t.Fatalf("advisors mode: %s", body)
+	}
+	b.send("/advisor mode chaotic", `mode must be auto, independent or critique[\s\S]*`+promptRE)
 	if body := get("/api/todos", 200); body != "{\"todos\":[]}\n" {
 		t.Fatalf("todos: %q", body)
 	}
@@ -210,6 +233,45 @@ func TestServeAndAttach(t *testing.T) {
 	get("/api/file?path=../sessions/SRV.json", 400) // outside the workspace
 	get("/api/files?path=..", 400)
 	get("/api/file?path=nope.txt", 404)
+
+	// downloads: any regular file, binary included, as an attachment
+	bin := []byte{0x7f, 'E', 'L', 'F', 0, 1, 2, 0, 0xff}
+	os.WriteFile(filepath.Join(root, "ws", "prog bin ü"), bin, 0o644)
+	os.Mkdir(filepath.Join(root, "ws", "dir"), 0o755)
+	download := func(path string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest("GET", base+"/api/download?path="+url.QueryEscape(path), nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	get("/api/file?path="+url.QueryEscape("prog bin ü"), http.StatusUnsupportedMediaType) // the viewer refuses it
+	resp := download("prog bin ü")
+	got, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || !bytes.Equal(got, bin) {
+		t.Fatalf("download: %d %q", resp.StatusCode, got)
+	}
+	if ct, cd := resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"); ct != "application/octet-stream" || cd != "attachment; filename*=utf-8''prog%20bin%20%C3%BC" {
+		t.Fatalf("download headers: %q %q", ct, cd)
+	}
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
+		t.Fatalf("download CSP: %q", csp)
+	}
+	for path, code := range map[string]int{"../sessions/SRV.json": 400, "nope.txt": 404, "dir": 400} {
+		if resp := download(path); resp.StatusCode != code {
+			t.Fatalf("download %s: %d, want %d", path, resp.StatusCode, code)
+		}
+	}
+	req, _ := http.NewRequest("GET", base+"/api/download?path=a.txt", nil) // no token
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("download without the token: %v %v", resp, err)
+	} else {
+		resp.Body.Close()
+	}
 
 	upload := func(name string, data []byte) (int, string) {
 		req, _ := http.NewRequest("POST", base+"/api/upload?name="+url.QueryEscape(name), bytes.NewReader(data))

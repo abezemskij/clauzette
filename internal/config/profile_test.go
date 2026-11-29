@@ -244,3 +244,50 @@ func TestCloudProfileModelPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestAdvisors(t *testing.T) {
+	c, err := loadJSON(t, `{"advisors": [
+		{"name": "gemma", "model": "gemma4:12b", "base_url": "http://helper:11434/", "num_ctx": 32768, "think": "off", "use": "broad questions"},
+		{"name": "same", "model": "m"},
+		{"name": "or", "provider": "openrouter", "model": "vendor/m:free", "api_key_env": "ADVISOR_KEY"},
+		{"name": "kev", "kind": "decision", "model": "kev:9b-q4_K_M", "base_url": "http://helper:11434"}
+	]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name, pc := c.AdvisorServer(c.Advisors[0]); name != "ollama" || pc.BaseURL != "http://helper:11434" {
+		t.Fatalf("an Ollama advisor with its own server: %s %+v", name, pc)
+	}
+	if _, pc := c.AdvisorServer(c.Advisors[1]); pc.BaseURL != c.OllamaURL {
+		t.Fatalf("without base_url an Ollama advisor uses ollama_url: %+v", pc)
+	}
+	if name, pc := c.AdvisorServer(c.Advisors[2]); name != "openrouter" || pc.APIKeyEnv != "ADVISOR_KEY" {
+		t.Fatalf("a cloud advisor: %s %+v", name, pc)
+	}
+	found := false
+	for _, n := range c.KeyEnvNames() {
+		found = found || n == "ADVISOR_KEY"
+	}
+	if !found {
+		t.Fatal("an advisor's key variable must be hidden from commands like every other key")
+	}
+
+	for label, body := range map[string]string{
+		"no name":        `{"advisors": [{"model": "m"}]}`,
+		"no model":       `{"advisors": [{"name": "a"}]}`,
+		"twice":          `{"advisors": [{"name": "a", "model": "m"}, {"name": "a", "model": "n"}]}`,
+		"cloud decision": `{"advisors": [{"name": "kev", "kind": "decision", "provider": "openrouter", "model": "k"}]}`,
+		"decision ctx":   `{"advisors": [{"name": "kev", "kind": "decision", "model": "k", "num_ctx": 8192}]}`,
+		"bad kind":       `{"advisors": [{"name": "a", "kind": "oracle", "model": "m"}]}`,
+		"bad provider":   `{"advisors": [{"name": "a", "provider": "acme", "model": "m"}]}`,
+		"key on ollama":  `{"advisors": [{"name": "a", "model": "m", "api_key_env": "K"}]}`,
+		"key not name":   `{"advisors": [{"name": "a", "provider": "openrouter", "model": "m", "api_key_env": "sk-or-v1-abc"}]}`,
+		"bad url":        `{"advisors": [{"name": "a", "model": "m", "base_url": "helper:11434"}]}`,
+		"small ctx":      `{"advisors": [{"name": "a", "model": "m", "num_ctx": 512}]}`,
+		"bad think":      `{"advisors": [{"name": "a", "model": "m", "think": "maybe"}]}`,
+	} {
+		if _, err := loadJSON(t, body); err == nil {
+			t.Errorf("%s: should be refused", label)
+		}
+	}
+}

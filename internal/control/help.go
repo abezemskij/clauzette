@@ -27,6 +27,11 @@ While idle:
                     openrouter:vendor/model:free; the first switch to a cloud
                     provider in a session asks first
   /model --online [filter] [--all]  OpenRouter's free models (--all: paid too)
+  /advisor [name [model|on|off|reset]]  list the opinion tool's advisors, the
+                    models on an advisor's server, or switch it to one of them
+                    or off (kept across restarts)
+  /advisor mode [auto|independent|critique]  how opinions are asked: the agent
+                    chooses, advisors never see its view, or they review its draft
   /adapt [name [--verify]]  list adapted models, or find the largest context
                     that keeps a model fully on the GPU (unloads all models,
                     takes minutes; --verify also runs one near-full request)

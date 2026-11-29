@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -93,6 +95,47 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		resp["error"] = lerr.Error()
 	}
 	writeJSON(w, resp)
+}
+
+// handleAdvisors lists the opinion tool's advisors with the models
+// installed on each one's server, for the page's Advisors menu. Changes go
+// through the /advisor command, like everything the operator does.
+func (s *Server) handleAdvisors(w http.ResponseWriter, r *http.Request) {
+	type entry struct {
+		Name         string   `json:"name"`
+		Kind         string   `json:"kind"`
+		Model        string   `json:"model"`
+		DefaultModel string   `json:"default_model"`
+		Off          bool     `json:"off"`
+		Where        string   `json:"where"`
+		Models       []string `json:"models"`
+		Error        string   `json:"error,omitempty"`
+	}
+	out := []entry{}
+	o := s.opt.Deps.Opinion
+	if o == nil {
+		writeJSON(w, map[string]any{"advisors": out, "mode": ""})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	list := o.List()
+	out = make([]entry, len(list))
+	var wg sync.WaitGroup
+	for i, a := range list {
+		out[i] = entry{Name: a.Name, Kind: a.Kind, Model: a.Model, DefaultModel: a.DefaultModel, Off: a.Off, Where: a.Where, Models: []string{}}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if m, err := o.Models(ctx, a.Name); err != nil {
+				out[i].Error = err.Error()
+			} else {
+				out[i].Models = m
+			}
+		}()
+	}
+	wg.Wait()
+	writeJSON(w, map[string]any{"advisors": out, "mode": o.CurrentMode()})
 }
 
 func (s *Server) handleTodos(w http.ResponseWriter, r *http.Request) {
@@ -203,7 +246,7 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if st.Size() > maxView {
-		httpError(w, http.StatusRequestEntityTooLarge, "%s is %d bytes, more than the page shows (%d); open it in the terminal", p, st.Size(), maxView)
+		httpError(w, http.StatusRequestEntityTooLarge, "%s is %d bytes, more than the page shows (%d); use Download to save it", p, st.Size(), maxView)
 		return
 	}
 	b, err := loc.ReadFile()
@@ -221,11 +264,53 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isBinary(b) {
-		httpError(w, http.StatusUnsupportedMediaType, "%s is a binary file", p)
+		httpError(w, http.StatusUnsupportedMediaType, "%s is a binary file; use Download to save it", p)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Write(b)
+}
+
+// handleDownload sends any workspace file as an attachment, binary or not,
+// streamed rather than read into memory. The page fetches it with the token
+// and saves it from a blob, so the token never goes into a URL.
+func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
+	ws := s.workspace(w)
+	if ws == nil {
+		return
+	}
+	p := r.URL.Query().Get("path")
+	loc, err := ws.ResolveFile(p, tools.AccessRead)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	f, err := loc.Open()
+	if err != nil {
+		httpError(w, http.StatusNotFound, "%s: %s", p, cleanErr(err))
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "%s: %s", p, cleanErr(err))
+		return
+	}
+	if !st.Mode().IsRegular() {
+		httpError(w, http.StatusBadRequest, "%s is not a regular file", p)
+		return
+	}
+	name := path.Base(loc.Name)
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	w.Header().Set("Content-Length", fmt.Sprint(st.Size()))
+	n, err := io.Copy(w, f)
+	ev := map[string]any{"event": "download", "remote": r.RemoteAddr, "path": ws.Rel(loc.Abs), "bytes": n}
+	if err != nil {
+		ev["error"] = err.Error()
+	}
+	s.audit.Log(ev)
 }
 
 func isBinary(b []byte) bool {

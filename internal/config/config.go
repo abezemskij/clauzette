@@ -39,6 +39,16 @@ type Config struct {
 	// so a section is only needed to change them.
 	Providers map[string]ProviderConfig `json:"providers,omitempty"`
 
+	// Advisors are other models the agent can ask for a second opinion (the
+	// opinion tool). They are not profiles: an advisor never becomes the
+	// session's model, and it may run on another Ollama server.
+	Advisors []Advisor `json:"advisors,omitempty"`
+	// AdvisorMode is how the opinion tool asks: "auto" (the default; the
+	// agent chooses per call), "independent" (the advisor never sees the
+	// agent's own view) or "critique" (it reviews the agent's draft).
+	// /advisor mode changes it at run time.
+	AdvisorMode string `json:"advisor_mode,omitempty"`
+
 	Workspace   string `json:"workspace"`
 	SessionsDir string `json:"sessions_dir"`
 	// ModelsFile keeps what clauzette learns about each model across
@@ -144,6 +154,46 @@ type Profile struct {
 	Quirks    []string       `json:"quirks,omitempty"` // named per-model fixes, see Quirks
 }
 
+// Advisor kinds.
+const (
+	AdvisorChat     = "chat"     // a generative model: answers in words
+	AdvisorDecision = "decision" // a decision model such as Kev: yes/no, a choice or a score, with probabilities
+)
+
+// Advisor is a model the opinion tool can ask.
+type Advisor struct {
+	Name string `json:"name"`
+	Kind string `json:"kind,omitempty"` // "" or "chat"; "decision" for a decision model such as Kev (Ollama's System One API)
+	// Provider is "" or "ollama" (an Ollama server, by default ollama_url),
+	// "openrouter" or "openai".
+	Provider  string `json:"provider,omitempty"`
+	BaseURL   string `json:"base_url,omitempty"`
+	APIKeyEnv string `json:"api_key_env,omitempty"` // cloud only: the variable holding the key
+	Model     string `json:"model"`
+	// Use says when to ask this advisor; the model sees it in the tool's
+	// description, e.g. "broad questions, design and plans".
+	Use            string         `json:"use,omitempty"`
+	NumCtx         int            `json:"num_ctx,omitempty"` // 0 = the server's default
+	Think          string         `json:"think,omitempty"`   // "" (the model's default) | on | off
+	Options        map[string]any `json:"options,omitempty"`
+	KeepAlive      string         `json:"keep_alive,omitempty"`
+	TimeoutSeconds int            `json:"timeout_seconds,omitempty"` // for the whole answer; 0 = 300
+}
+
+// AdvisorServer is where an advisor's requests go: its provider name and
+// connection, like ProviderFor for a profile. An Ollama advisor without a
+// base_url uses ollama_url.
+func (c *Config) AdvisorServer(a Advisor) (string, ProviderConfig) {
+	if !IsCloud(a.Provider) {
+		u := strings.TrimRight(a.BaseURL, "/")
+		if u == "" {
+			u = c.OllamaURL
+		}
+		return "ollama", ProviderConfig{BaseURL: u}
+	}
+	return c.ProviderFor(Profile{Provider: a.Provider, BaseURL: a.BaseURL, APIKeyEnv: a.APIKeyEnv})
+}
+
 // ProviderConfig is a cloud provider's connection: where it is, which
 // environment variable holds its API key (never the key itself), and
 // whether only free models may be used.
@@ -183,6 +233,9 @@ func (c *Config) KeyEnvNames() []string {
 	}
 	for _, p := range c.Profiles {
 		seen[p.APIKeyEnv] = true
+	}
+	for _, a := range c.Advisors {
+		seen[a.APIKeyEnv] = true
 	}
 	delete(seen, "")
 	names := make([]string, 0, len(seen))
@@ -575,6 +628,7 @@ func (c *Config) validate() error {
 	}
 	c.validateContext(add)
 	c.validateProfiles(add)
+	c.validateAdvisors(add)
 	switch c.SharedAccess {
 	case "none", "read", "write":
 	default:
@@ -629,6 +683,73 @@ func (c *Config) validate() error {
 		return errors.New("invalid config: " + strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+func (c *Config) validateAdvisors(add func(string, ...any)) {
+	switch c.AdvisorMode {
+	case "", "auto", "independent", "critique":
+	default:
+		add("advisor_mode must be auto, independent or critique")
+	}
+	seen := map[string]bool{}
+	for i, a := range c.Advisors {
+		label := fmt.Sprintf("advisors[%d]", i)
+		if a.Name != "" {
+			label = fmt.Sprintf("advisor %q", a.Name)
+		}
+		switch {
+		case a.Name == "":
+			add("%s: name is empty", label)
+		case strings.ContainsAny(a.Name, " \t/\\"):
+			add("%s: the name must not contain spaces or slashes", label)
+		case seen[a.Name]:
+			add("%s: the name is used twice", label)
+		case a.Name == "mode":
+			add("%s: the name mode is taken by /advisor mode", label)
+		}
+		seen[a.Name] = true
+		if a.Model == "" {
+			add("%s: model is empty", label)
+		}
+		switch a.Kind {
+		case "", AdvisorChat:
+		case AdvisorDecision:
+			if IsCloud(a.Provider) {
+				add("%s: a decision model runs on Ollama (its System One API); provider must be ollama", label)
+			}
+			if a.NumCtx != 0 || a.Think != "" || len(a.Options) > 0 {
+				add("%s: num_ctx, think and options do not apply to a decision model (it uses its tag's settings)", label)
+			}
+		default:
+			add("%s: kind must be chat or decision", label)
+		}
+		switch {
+		case a.Provider == "" || a.Provider == "ollama":
+			if a.APIKeyEnv != "" {
+				add("%s: api_key_env is for cloud providers; Ollama needs no key", label)
+			}
+		case IsCloud(a.Provider):
+			if a.APIKeyEnv != "" && !envName.MatchString(a.APIKeyEnv) {
+				add("%s: api_key_env must be the name of an environment variable (e.g. OPENROUTER_API_KEY), not a key", label)
+			}
+		default:
+			add("%s: unknown provider %q (ollama, openrouter or openai)", label, a.Provider)
+		}
+		if a.BaseURL != "" && !validURL(a.BaseURL) {
+			add("%s: base_url must be an http(s) URL", label)
+		}
+		if a.NumCtx != 0 && a.NumCtx < 2048 {
+			add("%s: num_ctx must be 0 (the server's default) or at least 2048", label)
+		}
+		switch a.Think {
+		case "", "on", "off":
+		default:
+			add("%s: think must be on or off", label)
+		}
+		if a.TimeoutSeconds < 0 {
+			add("%s: timeout_seconds must be 0 (300) or more", label)
+		}
+	}
 }
 
 // validateContext checks what can be checked without knowing the window.
