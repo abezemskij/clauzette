@@ -4,23 +4,7 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
-	"syscall"
 )
-
-// prSetDumpable is PR_SET_DUMPABLE from <linux/prctl.h>.
-const prSetDumpable = 4
-
-// ProtectProcess marks the process non-dumpable. Its /proc/<pid> files then
-// belong to root, so a command running as the same user can no longer read
-// its environment (/proc/<pid>/environ, where API keys are) or memory, or
-// attach a debugger. It also disables core dumps. Children start dumpable
-// again after exec, which is fine: they do not get the keys (HideEnv).
-func ProtectProcess() error {
-	if _, _, e := syscall.RawSyscall(syscall.SYS_PRCTL, prSetDumpable, 0, 0); e != 0 {
-		return e
-	}
-	return nil
-}
 
 // hiddenEnv holds the environment variables that commands must not inherit
 // (API keys). Set once at start with HideEnv.

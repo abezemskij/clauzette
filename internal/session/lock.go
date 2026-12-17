@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 // A session is open in at most one clauzette at a time (a terminal, or the
@@ -50,12 +49,6 @@ func readLock(path string) (pid int, host string, err error) {
 	}
 	pid, err = strconv.Atoi(f[0])
 	return pid, f[1], err
-}
-
-// alive reports whether a process exists (signal 0 checks without sending).
-func alive(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 // Lock takes the session for this process and returns the function that

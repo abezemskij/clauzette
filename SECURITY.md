@@ -1,6 +1,6 @@
 # Security
 
-Clauzette runs commands and edits files on behalf of a model, so its safety rests on a few boundaries: approvals, the workspace confinement of the file tools, the pod's limits, and keeping secrets out of what the model sees. The [security model](DETAILS.md#security-model) describes them and what they do not cover.
+Clauzette runs commands and edits files on behalf of a model, so its safety rests on a few boundaries: approvals, the workspace confinement of the file tools, the pod's limits, and keeping secrets out of what the model sees. The [security model](DETAILS.md#security-model) describes them and what they do not cover. On Windows there is no pod and one protection is missing: commands could read API keys from clauzette's memory (see [Running on Windows](DETAILS.md#running-on-windows)).
 
 ## Reporting a problem
 

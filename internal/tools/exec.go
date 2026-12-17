@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -89,7 +87,7 @@ func (t *ExecCommand) Prepare(_ context.Context, args Args) (*Action, error) {
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 
 func (t *ExecCommand) run(ctx context.Context, command, dir string, timeout time.Duration) (string, error) {
-	cmd := exec.Command(t.Shell, "-c", command)
+	cmd := shellCommand(t.Shell, command)
 	cmd.Dir = dir
 	cmd.Env = childEnv(
 		"PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0",
@@ -97,18 +95,19 @@ func (t *ExecCommand) run(ctx context.Context, command, dir string, timeout time
 	out := newCappedBuffer(t.MaxOutput)
 	cmd.Stdout = out
 	cmd.Stderr = out
-	// stdin stays nil, i.e. /dev/null. Own process group, so the whole tree
-	// (the shell and everything it started) can be signalled at once.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// stdin stays nil, i.e. the null device. The command runs in its own
+	// group (startGroup), so the whole tree (the shell and everything it
+	// started) can be stopped at once.
 	// If the command exits but a leftover child keeps the output pipe open,
 	// stop waiting for it after a few seconds.
 	cmd.WaitDelay = 3 * time.Second
 
 	start := time.Now()
-	if err := cmd.Start(); err != nil {
+	grp, err := startGroup(cmd)
+	if err != nil {
 		return "", fmt.Errorf("could not start %s: %w", t.Shell, err)
 	}
-	pgid := cmd.Process.Pid
+	defer grp.close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
@@ -122,13 +121,13 @@ func (t *ExecCommand) run(ctx context.Context, command, dir string, timeout time
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			stopReason = "was stopped because the time limit was reached"
 		}
-		terminateGroup(pgid, done)
+		terminateGroup(grp, done)
 	case <-timer.C:
 		stopReason = fmt.Sprintf("timed out after %s and was stopped", timeout)
-		terminateGroup(pgid, done)
+		terminateGroup(grp, done)
 	}
 	// Clean up anything the command left running in the background.
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	grp.kill()
 
 	elapsed := time.Since(start).Round(100 * time.Millisecond)
 	code := -1
@@ -152,14 +151,14 @@ func (t *ExecCommand) run(ctx context.Context, command, dir string, timeout time
 	return sb.String(), nil
 }
 
-// terminateGroup asks the process group to stop, then kills it if it has
-// not exited within a few seconds.
-func terminateGroup(pgid int, done <-chan error) {
-	_ = syscall.Kill(-pgid, syscall.SIGTERM)
+// terminateGroup asks the group to stop, then kills it if it has not
+// exited within a few seconds.
+func terminateGroup(grp *procGroup, done <-chan error) {
+	grp.terminate()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		grp.kill()
 		<-done
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -195,6 +196,7 @@ func run(mode, cfgFlag string, resume bool, sessionID, profileFlag string, list,
 			Share:        shareFor(ws),
 			SharedAccess: ws.Access.String(),
 			Model:        act.Model,
+			OS:           hostOS(),
 			Shell:        cfg.Tools.Shell,
 			Tools:        reg.Names(),
 			Internet:     cfg.Prompt.InternetAccess,
@@ -359,6 +361,15 @@ func idle() {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	<-sig
+}
+
+// hostOS names the system for the prompt when it is not the usual Linux
+// container.
+func hostOS() string {
+	if runtime.GOOS == "windows" {
+		return "Windows"
+	}
+	return ""
 }
 
 func secs(n int) time.Duration { return time.Duration(n) * time.Second }

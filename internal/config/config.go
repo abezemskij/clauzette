@@ -494,7 +494,7 @@ func Defaults() *Config {
 		Server: ServerConfig{Listen: "127.0.0.1:8484", Web: true, UploadMaxBytes: 25 << 20},
 		Rogue:  RogueConfig{MaxMinutes: 60},
 		Tools: ToolsConfig{
-			Shell:                 "/bin/sh",
+			Shell:                 defaultShell(),
 			ExecDefaultTimeoutSec: 120,
 			ExecMaxTimeoutSec:     1800,
 			MaxOutputBytes:        30000,

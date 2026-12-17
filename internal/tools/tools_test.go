@@ -244,7 +244,7 @@ func TestCappedBuffer(t *testing.T) {
 
 func TestExecStoppedByDeadline(t *testing.T) {
 	ws, _ := NewWorkspace(t.TempDir())
-	ex := &ExecCommand{WS: ws, Shell: "/bin/sh", DefaultTimeout: time.Minute, MaxTimeout: time.Minute, MaxOutput: 1000}
+	ex := &ExecCommand{WS: ws, Shell: posixShell(t), DefaultTimeout: time.Minute, MaxTimeout: time.Minute, MaxOutput: 1000}
 	act, err := ex.Prepare(context.Background(), Args{"command": "sleep 30"})
 	if err != nil {
 		t.Fatal(err)

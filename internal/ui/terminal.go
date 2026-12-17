@@ -106,10 +106,11 @@ func newTerminal(cfg *config.Config) *UI {
 	switch cfg.Color {
 	case "always":
 		u.color = true
+		enableVT(os.Stdout)
 	case "never":
 		u.color = false
 	default:
-		u.color = u.tty && os.Getenv("NO_COLOR") == ""
+		u.color = u.tty && os.Getenv("NO_COLOR") == "" && enableVT(os.Stdout)
 	}
 	u.md = newMarkdown(u.write, !u.color || !cfg.Markdown)
 	return u

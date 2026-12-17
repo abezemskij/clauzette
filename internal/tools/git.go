@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -84,13 +83,13 @@ func (g gitRunner) run(ctx context.Context, dir string, gitArgs []string) (strin
 	out := newCappedBuffer(g.maxOutput)
 	cmd.Stdout = out
 	cmd.Stderr = out
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = 3 * time.Second
 
-	if err := cmd.Start(); err != nil {
+	grp, err := startGroup(cmd)
+	if err != nil {
 		return "", fmt.Errorf("could not run git (is it installed and on PATH?): %w", err)
 	}
-	pgid := cmd.Process.Pid
+	defer grp.close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
@@ -104,12 +103,12 @@ func (g gitRunner) run(ctx context.Context, dir string, gitArgs []string) (strin
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			stopReason = "was stopped because the time limit was reached"
 		}
-		terminateGroup(pgid, done)
+		terminateGroup(grp, done)
 	case <-timer.C:
 		stopReason = fmt.Sprintf("timed out after %s", timeout)
-		terminateGroup(pgid, done)
+		terminateGroup(grp, done)
 	}
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	grp.kill()
 
 	code := -1
 	if cmd.ProcessState != nil {

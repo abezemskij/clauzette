@@ -3,6 +3,7 @@ package tools
 import (
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -39,6 +40,9 @@ func TestMain(m *testing.M) {
 }
 
 func TestProtectProcessHidesEnviron(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("ProtectProcess guards /proc, which only Linux has")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("root can read every process's environ; run as a normal user")
 	}

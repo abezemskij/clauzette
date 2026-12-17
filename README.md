@@ -13,7 +13,7 @@
 
 A self-hosted AI coding agent for local models. Clauzette reads and edits files, runs commands, searches the web and reads git history in a workspace you choose, and asks before it changes anything. It runs on Ollama on your own GPU, works from a terminal or a browser, and is built to live as a pod in Kubernetes.
 
-Written in Go with the standard library only: no third-party dependencies, one static binary. Linux.
+Written in Go with the standard library only: no third-party dependencies, one static binary. Linux and Windows.
 
 ## Features
 
@@ -59,6 +59,13 @@ make build && mkdir -p scratch
 ```
 
 Locally, commands run as your own user with your credentials in reach; read the notes in [Running locally](DETAILS.md#running-locally) first.
+
+**On Windows:** download `clauzette-windows-amd64.exe` from the [latest release](https://github.com/abezemskij/clauzette/releases/latest), point it at your Ollama and run it from the folder that holds your `workspace` folder. Commands run in Git Bash when [Git for Windows](https://git-scm.com/download/win) is installed, else in PowerShell. See [Running on Windows](DETAILS.md#running-on-windows).
+
+```bat
+set CLAUZETTE_OLLAMA_URL=http://127.0.0.1:11434
+clauzette-windows-amd64.exe
+```
 
 **In Kubernetes** (manifests in `deploy/`; set the image name first, and see [Running in Kubernetes](DETAILS.md#running-in-kubernetes) for the volumes you provide):
 

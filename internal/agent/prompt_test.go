@@ -170,3 +170,21 @@ func TestRoguePromptMentionsOpinionOnlyWhenPresent(t *testing.T) {
 		t.Fatal("the normal prompt leaves the opinion tool to its description")
 	}
 }
+
+func TestPromptNamesTheSystem(t *testing.T) {
+	root := t.TempDir()
+	linux, _, err := BuildSystemPrompt(config.Defaults(), PromptData{Workspace: root, Shell: "/bin/sh", Tools: []string{"exec_command"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(linux, "- You run in a Linux container. exec_command runs commands with /bin/sh") {
+		t.Fatalf("the Linux wording must stay as it was:\n%s", linux)
+	}
+	win, _, err := BuildSystemPrompt(config.Defaults(), PromptData{Workspace: root, OS: "Windows", Shell: "powershell.exe", Tools: []string{"exec_command"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(win, "- You run in Windows. exec_command runs commands with powershell.exe") || strings.Contains(win, "Linux") {
+		t.Fatalf("the Windows prompt must name Windows and its shell:\n%s", win)
+	}
+}
