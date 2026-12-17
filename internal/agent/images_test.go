@@ -33,6 +33,7 @@ func newImageRig(t *testing.T, vision bool, replies ...func(ollama.ChatRequest) 
 	t.Helper()
 	r := newRogueRig(t, replies...)
 	ws, err := tools.NewWorkspace(r.root)
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}

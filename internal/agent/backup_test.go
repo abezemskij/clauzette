@@ -15,6 +15,7 @@ import (
 func newTestAgent(t *testing.T) (*Agent, *tools.Workspace, string) {
 	t.Helper()
 	ws, err := tools.NewWorkspace(t.TempDir())
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,6 +351,7 @@ func TestSharedBackupNeedsWriteAccess(t *testing.T) {
 	os.MkdirAll(filepath.Join(share, "other"), 0o755)
 	os.WriteFile(filepath.Join(share, "other", "n.md"), []byte("theirs\n"), 0o644)
 	ws, err := tools.OpenWorkspace(tools.WorkspaceOptions{Share: share, AgentDir: "me", Shared: tools.AccessWrite})
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}

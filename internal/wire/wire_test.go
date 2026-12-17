@@ -3,6 +3,7 @@ package wire
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -16,7 +17,7 @@ func TestTokens(t *testing.T) {
 	if err != nil || !created || len(tok) != 64 {
 		t.Fatalf("%q %v %v", tok, created, err)
 	}
-	if st, _ := os.Stat(file); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(file); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 { // Windows: no permission bits
 		t.Fatalf("token file mode %v", st.Mode().Perm())
 	}
 	again, created, err := EnsureToken(file)

@@ -83,7 +83,7 @@ func TestDelete(t *testing.T) {
 	if err := st.Delete("../secret"); err == nil {
 		t.Fatal("a path-like id was accepted")
 	}
-	if got := st.BackupDir("keep"); got == "" || !strings.HasSuffix(got, "backups/keep") {
+	if got := st.BackupDir("keep"); got == "" || !strings.HasSuffix(got, filepath.Join("backups", "keep")) {
 		t.Fatalf("BackupDir = %q", got)
 	}
 }

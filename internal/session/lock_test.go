@@ -22,10 +22,11 @@ func TestLock(t *testing.T) {
 		t.Fatal("unlock left the lock file")
 	}
 
-	// another live process on this host holds it (pid 1 always exists)
-	os.WriteFile(st.lockPath("s2"), []byte(fmt.Sprintf("1 %s\n", hostname())), 0o600)
+	// another live process on this host holds it (the test's parent: go test)
+	parent := os.Getppid()
+	os.WriteFile(st.lockPath("s2"), []byte(fmt.Sprintf("%d %s\n", parent, hostname())), 0o600)
 	var le *LockedError
-	if _, err := st.Lock("s2"); !errors.As(err, &le) || le.PID != 1 {
+	if _, err := st.Lock("s2"); !errors.As(err, &le) || le.PID != parent {
 		t.Fatalf("lock held by a live process: %v", err)
 	}
 	// another host: cannot be checked, so it is respected

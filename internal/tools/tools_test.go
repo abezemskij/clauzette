@@ -54,6 +54,7 @@ func TestDiffSeparateHunks(t *testing.T) {
 func TestResolveConfinement(t *testing.T) {
 	root := t.TempDir()
 	ws, err := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +83,7 @@ func TestResolveConfinement(t *testing.T) {
 func TestEditFileFlow(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	path := filepath.Join(root, "main.txt")
 	if err := os.WriteFile(path, []byte("alpha\nbeta\ngamma\nbeta\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -111,6 +113,7 @@ func TestEditFileFlow(t *testing.T) {
 func TestWriteFileRequiresRead(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	if err := os.WriteFile(filepath.Join(root, "x.txt"), []byte("v1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +142,7 @@ func TestWriteFileRequiresRead(t *testing.T) {
 func TestMvFileFlow(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	if err := os.MkdirAll(filepath.Join(root, "src"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +167,7 @@ func TestMvFileFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(act.Backups) != 1 || act.Backups[0].Rel != "src/a.txt" {
+	if len(act.Backups) != 1 || act.Backups[0].Rel != filepath.FromSlash("src/a.txt") {
 		t.Fatalf("expected one backup ref for the source, got %#v", act.Backups)
 	}
 	out, err := act.Run(ctx)
@@ -185,6 +189,7 @@ func TestMvFileFlow(t *testing.T) {
 func TestDeleteFileFlow(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	if err := os.MkdirAll(filepath.Join(root, "pkg/sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -244,6 +249,7 @@ func TestCappedBuffer(t *testing.T) {
 
 func TestExecStoppedByDeadline(t *testing.T) {
 	ws, _ := NewWorkspace(t.TempDir())
+	t.Cleanup(func() { ws.Close() })
 	ex := &ExecCommand{WS: ws, Shell: posixShell(t), DefaultTimeout: time.Minute, MaxTimeout: time.Minute, MaxOutput: 1000}
 	act, err := ex.Prepare(context.Background(), Args{"command": "sleep 30"})
 	if err != nil {

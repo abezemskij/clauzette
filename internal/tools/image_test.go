@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -117,7 +118,7 @@ func TestImageStore(t *testing.T) {
 		t.Fatalf("data: %v", err)
 	}
 	st, _ := os.Stat(s.file(img))
-	if st.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 { // Windows: no permission bits
 		t.Fatalf("stored with mode %v", st.Mode().Perm())
 	}
 
@@ -141,6 +142,7 @@ func TestImageStore(t *testing.T) {
 func TestViewImage(t *testing.T) {
 	root := t.TempDir()
 	ws, err := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}

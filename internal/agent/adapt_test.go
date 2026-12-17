@@ -145,6 +145,7 @@ func newAdaptRig(t *testing.T, withMetrics bool) *adaptRig {
 		cfg.GPU.MemUsedMetric, cfg.GPU.MemTotalMetric, cfg.GPU.MemFreeMetric, cfg.GPU.MemScale = "nvidia_smi_memory_used_bytes", "nvidia_smi_memory_total_bytes", "", 1
 	}
 	ws, _ := tools.NewWorkspace(t.TempDir())
+	t.Cleanup(func() { ws.Close() })
 	store, _ := session.NewStore(t.TempDir())
 	dbPath := filepath.Join(t.TempDir(), "models.json")
 	db, _ := modeldb.Open(dbPath)

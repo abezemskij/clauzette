@@ -123,6 +123,7 @@ func newSwitchRig(t *testing.T) *switchRig {
 		{Name: "phi", Model: "phi", NumCtx: 8192},
 	}
 	ws, err := tools.NewWorkspace(t.TempDir())
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}

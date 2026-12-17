@@ -15,6 +15,7 @@ import (
 func runIn(t *testing.T, shell, command string, ctx context.Context) string {
 	t.Helper()
 	ws, _ := NewWorkspace(t.TempDir())
+	t.Cleanup(func() { ws.Close() })
 	ex := &ExecCommand{WS: ws, Shell: shell, DefaultTimeout: time.Minute, MaxTimeout: time.Minute, MaxOutput: 100000}
 	act, err := ex.Prepare(ctx, Args{"command": command})
 	if err != nil {

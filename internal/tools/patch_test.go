@@ -24,6 +24,7 @@ func patchArgs(edits ...map[string]any) Args {
 func TestApplyPatchMultiFile(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	write := func(p, s string) {
 		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(p)), []byte(s), 0o644); err != nil {
 			t.Fatal(err)
@@ -63,6 +64,7 @@ func TestApplyPatchMultiFile(t *testing.T) {
 func TestApplyPatchSequentialSameFile(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	os.WriteFile(filepath.Join(root, "f.txt"), []byte("one\ntwo\n"), 0o644)
 
 	ap := &ApplyPatch{WS: ws}
@@ -87,6 +89,7 @@ func TestApplyPatchSequentialSameFile(t *testing.T) {
 func TestApplyPatchAtomicOnFailure(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	os.WriteFile(filepath.Join(root, "a.txt"), []byte("keep me\n"), 0o644)
 
 	ap := &ApplyPatch{WS: ws}
@@ -108,6 +111,7 @@ func TestApplyPatchAtomicOnFailure(t *testing.T) {
 func TestApplyPatchCreateExisting(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	os.WriteFile(filepath.Join(root, "a.txt"), []byte("here\n"), 0o644)
 
 	ap := &ApplyPatch{WS: ws}
@@ -119,6 +123,7 @@ func TestApplyPatchCreateExisting(t *testing.T) {
 func TestApplyPatchHashChanged(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	path := filepath.Join(root, "a.txt")
 	os.WriteFile(path, []byte("v1\n"), 0o644)
 
@@ -142,6 +147,7 @@ func TestApplyPatchHashChanged(t *testing.T) {
 func TestApplyPatchCRLF(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	path := filepath.Join(root, "a.txt")
 	os.WriteFile(path, []byte("one\r\ntwo\r\n"), 0o644)
 
@@ -163,6 +169,7 @@ func TestApplyPatchCRLF(t *testing.T) {
 func TestApplyPatchStringifiedArray(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	os.WriteFile(filepath.Join(root, "a.txt"), []byte("hello\n"), 0o644)
 
 	ap := &ApplyPatch{WS: ws}
@@ -190,6 +197,7 @@ func TestApplyPatchStringifiedArray(t *testing.T) {
 func TestApplyPatchEmptyAndConfinement(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	ap := &ApplyPatch{WS: ws}
 	ctx := context.Background()
 
@@ -209,6 +217,7 @@ func TestApplyPatchEmptyAndConfinement(t *testing.T) {
 func TestApplyPatchCreatesEmptyFile(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	ap := &ApplyPatch{WS: ws}
 	act, err := ap.Prepare(context.Background(), patchArgs(edit("empty.txt", "", "")))
 	if err != nil {

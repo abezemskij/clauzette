@@ -35,6 +35,7 @@ func newGitRepo(t *testing.T) (*Workspace, string) {
 	run("add", "a.txt")
 	run("commit", "-q", "-m", "initial commit")
 	ws, err := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +115,7 @@ func TestGitNotARepo(t *testing.T) {
 	}
 	root := t.TempDir()
 	ws, err := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}

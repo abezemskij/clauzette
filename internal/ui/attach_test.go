@@ -84,6 +84,7 @@ func TestServeAndAttach(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "ws"), 0o755)
 	ws, err := tools.NewWorkspace(filepath.Join(root, "ws"))
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}

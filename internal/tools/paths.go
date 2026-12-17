@@ -127,6 +127,25 @@ func OpenWorkspace(o WorkspaceOptions) (*Workspace, error) {
 	return w, nil
 }
 
+// Close releases the workspace's directory handles. A process keeps its
+// workspace open until it exits; on Windows an open handle stops the
+// directory being deleted, which matters to tests.
+func (w *Workspace) Close() error {
+	if w == nil {
+		return nil
+	}
+	var err error
+	if w.own != nil && w.own != w.share {
+		err = w.own.Close()
+	}
+	if w.share != nil {
+		if e := w.share.Close(); err == nil {
+			err = e
+		}
+	}
+	return err
+}
+
 // ValidAgentDir reports whether name is usable as an agent directory: one
 // path component of letters, digits, '.', '_' and '-', not starting with '.'.
 func ValidAgentDir(name string) bool {
@@ -171,14 +190,6 @@ func randomSuffix() string {
 	return hex.EncodeToString(b)
 }
 
-// Close releases the directory handles.
-func (w *Workspace) Close() error {
-	if w.own != w.share {
-		w.own.Close()
-	}
-	return w.share.Close()
-}
-
 // HasAgentDir reports whether the agent works in its own directory inside
 // a larger shared workspace.
 func (w *Workspace) HasAgentDir() bool { return w.agentDir != "" }
@@ -204,9 +215,17 @@ func (w *Workspace) Resolve(p string, need Access) (Loc, error) {
 		return Loc{}, errors.New("path is empty")
 	}
 	var abs string
-	if filepath.IsAbs(p) {
+	switch {
+	case filepath.IsAbs(p):
 		abs = filepath.Clean(p)
-	} else {
+	case filepath.VolumeName(p) != "":
+		// Windows: C:file is relative to that drive's current directory.
+		return Loc{}, fmt.Errorf("path %q names a drive without a root; use a path relative to the workspace or a full path", p)
+	case strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\`):
+		// Windows: \dir is the root of the current drive, like /dir on
+		// Linux, not a path inside the workspace. (On Linux, IsAbs is true.)
+		abs = filepath.Join(filepath.VolumeName(w.Root), p)
+	default:
 		abs = filepath.Join(w.Root, p)
 	}
 	if name, ok := within(w.ownAliases, abs); ok {
@@ -385,6 +404,10 @@ func (l Loc) followLinks() (Loc, error) {
 		if err != nil {
 			return l, err
 		}
+		if filepath.VolumeName(target) != "" || filepath.IsAbs(target) {
+			return l, fmt.Errorf("%s is a symlink to an absolute path (%s); only relative links inside the workspace are followed", l.Name, target)
+		}
+		target = filepath.ToSlash(target) // Windows reports conf\real.yaml
 		if path.IsAbs(target) {
 			return l, fmt.Errorf("%s is a symlink to an absolute path (%s); only relative links inside the workspace are followed", l.Name, target)
 		}
@@ -397,13 +420,15 @@ func (l Loc) followLinks() (Loc, error) {
 	return l, fmt.Errorf("%s: too many levels of symlinks", l.Name)
 }
 
-// Rel returns a path relative to the agent's directory for display.
+// Rel returns a path relative to the agent's directory for display, with
+// forward slashes on every system (Windows accepts them too), so the model
+// and the web page see one form.
 func (w *Workspace) Rel(abs string) string {
 	rel, err := filepath.Rel(w.Root, abs)
 	if err != nil {
 		return abs
 	}
-	return rel
+	return filepath.ToSlash(rel)
 }
 
 func (w *Workspace) markSeen(path string, content []byte) {

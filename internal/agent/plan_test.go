@@ -36,6 +36,7 @@ func writeCall(name string, args map[string]any) ollama.ToolCall {
 func wsFor(t *testing.T, root string) *tools.Workspace {
 	t.Helper()
 	ws, err := tools.NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +115,7 @@ func TestPlanReject(t *testing.T) {
 func TestPlanReadOnlyStillRuns(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := tools.NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	if err := os.WriteFile(filepath.Join(root, "f.txt"), []byte("data\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

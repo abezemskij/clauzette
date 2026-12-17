@@ -22,6 +22,7 @@ func sharedWS(t *testing.T, access Access) (*Workspace, string) {
 		t.Fatal(err)
 	}
 	ws, err := OpenWorkspace(WorkspaceOptions{Share: share, AgentDir: "me", Shared: access})
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,8 @@ func mustSymlink(t *testing.T, target, link string) {
 
 func TestAgentDirCreatedAndRelativePathsLandThere(t *testing.T) {
 	ws, share := sharedWS(t, AccessRead)
-	if ws.Root != filepath.Join(share, "me") {
+	real, _ := filepath.EvalSymlinks(share) // Windows: the long form of a short (8.3) temp path
+	if ws.Root != filepath.Join(real, "me") {
 		t.Fatalf("agent directory is %s", ws.Root)
 	}
 	if st, err := os.Stat(ws.Root); err != nil || !st.IsDir() {
@@ -169,6 +171,7 @@ func TestBackupRelStaysInsideTheBackup(t *testing.T) {
 func TestDeleteSymlinkDeletesTheLink(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	os.WriteFile(filepath.Join(root, "target.txt"), []byte("keep\n"), 0o644)
 	mustSymlink(t, "target.txt", filepath.Join(root, "link"))
 
@@ -189,6 +192,7 @@ func TestDeleteDanglingAndOutsideLinks(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	os.WriteFile(outside, []byte("secret\n"), 0o644)
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	mustSymlink(t, "missing.txt", filepath.Join(root, "dangling"))
 	mustSymlink(t, outside, filepath.Join(root, "out"))
 
@@ -220,6 +224,7 @@ func TestReadThroughOutsideLinkRefused(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	os.WriteFile(outside, []byte("secret\n"), 0o644)
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	mustSymlink(t, outside, filepath.Join(root, "out"))
 	mustSymlink(t, "../"+filepath.Base(filepath.Dir(outside)), filepath.Join(root, "rel"))
 
@@ -239,6 +244,7 @@ func TestReadThroughOutsideLinkRefused(t *testing.T) {
 func TestMoveSymlinkMovesTheLink(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	os.WriteFile(filepath.Join(root, "target.txt"), []byte("keep\n"), 0o644)
 	mustSymlink(t, "target.txt", filepath.Join(root, "link"))
 
@@ -256,6 +262,7 @@ func TestMoveSymlinkMovesTheLink(t *testing.T) {
 func TestWriteThroughRelativeLinkEditsTarget(t *testing.T) {
 	root := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	os.MkdirAll(filepath.Join(root, "conf"), 0o755)
 	os.WriteFile(filepath.Join(root, "conf", "real.yaml"), []byte("a: 1\n"), 0o644)
 	mustSymlink(t, "conf/real.yaml", filepath.Join(root, "app.yaml"))
@@ -280,6 +287,7 @@ func TestSwapAfterApprovalCannotEscape(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
 	ws, _ := NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	os.MkdirAll(filepath.Join(root, "sub"), 0o755)
 
 	act, err := (&WriteFile{WS: ws}).Prepare(context.Background(), Args{"path": "sub/f.txt", "content": "x\n"})

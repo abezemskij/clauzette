@@ -14,6 +14,7 @@ func TestCommandsDoNotSeeHiddenEnv(t *testing.T) {
 	t.Cleanup(func() { HideEnv() })
 
 	ws, _ := NewWorkspace(t.TempDir())
+	t.Cleanup(func() { ws.Close() })
 	ex := &ExecCommand{WS: ws, Shell: posixShell(t), DefaultTimeout: time.Minute, MaxTimeout: time.Minute, MaxOutput: 100000}
 	act, err := ex.Prepare(context.Background(), Args{"command": "env"})
 	if err != nil {

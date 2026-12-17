@@ -94,6 +94,7 @@ func newRogueRig(t *testing.T, replies ...func(ollama.ChatRequest) ollama.Messag
 	t.Helper()
 	root := t.TempDir()
 	ws, err := tools.NewWorkspace(root)
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		t.Fatal(err)
 	}

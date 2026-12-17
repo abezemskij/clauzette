@@ -148,6 +148,7 @@ func TestScriptedSession(t *testing.T) {
 
 	root := t.TempDir()
 	ws, err := tools.NewWorkspace(filepath.Join(root, "ws"))
+	t.Cleanup(func() { ws.Close() })
 	if err != nil {
 		os.MkdirAll(filepath.Join(root, "ws"), 0o755)
 		if ws, err = tools.NewWorkspace(filepath.Join(root, "ws")); err != nil {
@@ -316,8 +317,14 @@ func TestScriptedSession(t *testing.T) {
 
 var timeRE = regexp.MustCompile(`\d{4}-\d{2}-\d{2} \d{2}:\d{2}`)
 
+var rootPathRE = regexp.MustCompile(`<root>\S*`)
+
 func normalize(s, root, ollamaURL, cloudURL string) string {
+	if real, err := filepath.EvalSymlinks(root); err == nil && real != root {
+		s = strings.ReplaceAll(s, real, "<root>") // Windows: long form of a short temp path
+	}
 	s = strings.ReplaceAll(s, root, "<root>")
+	s = rootPathRE.ReplaceAllStringFunc(s, filepath.ToSlash)
 	s = strings.ReplaceAll(s, ollamaURL, "<ollama>")
 	s = strings.ReplaceAll(s, cloudURL, "<cloud>")
 	return timeRE.ReplaceAllString(s, "<time>")
