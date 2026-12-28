@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -48,6 +49,10 @@ type Config struct {
 	// agent's own view) or "critique" (it reviews the agent's draft).
 	// /advisor mode changes it at run time.
 	AdvisorMode string `json:"advisor_mode,omitempty"`
+
+	// MCPServers are Model Context Protocol servers whose tools the agent
+	// may use, started (or connected to) when clauzette starts.
+	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
 
 	Workspace   string `json:"workspace"`
 	SessionsDir string `json:"sessions_dir"`
@@ -161,6 +166,29 @@ const (
 )
 
 // Advisor is a model the opinion tool can ask.
+// MCPServer is one MCP server: a command clauzette starts and talks to over
+// stdio, or the URL of a Streamable HTTP server. Its tools are named
+// <name>__<tool> and need approval unless listed in read_only_tools.
+type MCPServer struct {
+	Name    string            `json:"name"`
+	Command string            `json:"command,omitempty"` // stdio: the program
+	Args    []string          `json:"args,omitempty"`
+	Dir     string            `json:"dir,omitempty"` // stdio: working directory; default the workspace root
+	Env     map[string]string `json:"env,omitempty"` // stdio: extra environment (no secrets: the config is not secret)
+	// EnvKeys are variables passed from clauzette's environment to the
+	// server (its tokens). They are hidden from the agent's own commands.
+	EnvKeys   []string          `json:"env_keys,omitempty"`
+	URL       string            `json:"url,omitempty"`         // Streamable HTTP: the endpoint
+	Headers   map[string]string `json:"headers,omitempty"`     // HTTP: extra headers (no secrets)
+	APIKeyEnv string            `json:"api_key_env,omitempty"` // HTTP: sent as a bearer token
+	// ReadOnlyTools run without approval: tool names as the server lists
+	// them, or "*" for all. Only the operator decides this; a server's own
+	// read-only hint is not trusted.
+	ReadOnlyTools  []string `json:"read_only_tools,omitempty"`
+	TimeoutSeconds int      `json:"timeout_seconds,omitempty"` // per call; 0 = 120
+	Disabled       bool     `json:"disabled,omitempty"`
+}
+
 type Advisor struct {
 	Name string `json:"name"`
 	Kind string `json:"kind,omitempty"` // "" or "chat"; "decision" for a decision model such as Kev (Ollama's System One API)
@@ -236,6 +264,12 @@ func (c *Config) KeyEnvNames() []string {
 	}
 	for _, a := range c.Advisors {
 		seen[a.APIKeyEnv] = true
+	}
+	for _, m := range c.MCPServers {
+		seen[m.APIKeyEnv] = true
+		for _, k := range m.EnvKeys {
+			seen[k] = true
+		}
 	}
 	delete(seen, "")
 	names := make([]string, 0, len(seen))
@@ -629,6 +663,7 @@ func (c *Config) validate() error {
 	c.validateContext(add)
 	c.validateProfiles(add)
 	c.validateAdvisors(add)
+	c.validateMCP(add)
 	switch c.SharedAccess {
 	case "none", "read", "write":
 	default:
@@ -683,6 +718,60 @@ func (c *Config) validate() error {
 		return errors.New("invalid config: " + strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+func (c *Config) validateMCP(add func(string, ...any)) {
+	seen := map[string]bool{}
+	for i, m := range c.MCPServers {
+		label := fmt.Sprintf("mcp_servers[%d]", i)
+		if m.Name != "" {
+			label = fmt.Sprintf("MCP server %q", m.Name)
+		}
+		switch {
+		case m.Name == "":
+			add("%s: name is required", label)
+		case !validMCPName(m.Name):
+			add("%s: use letters, digits, '_' and '-' in the name (at most 32)", label)
+		case seen[m.Name]:
+			add("%s: the name is used twice", label)
+		}
+		seen[m.Name] = true
+		switch {
+		case (m.Command == "") == (m.URL == ""):
+			add("%s: give either command (stdio) or url (HTTP)", label)
+		case m.URL != "":
+			if u, err := url.Parse(m.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				add("%s: url must be an http:// or https:// address", label)
+			}
+			if len(m.Args) > 0 || len(m.Env) > 0 || len(m.EnvKeys) > 0 || m.Dir != "" {
+				add("%s: args, env, env_keys and dir are for a command, not a url", label)
+			}
+		default:
+			if len(m.Headers) > 0 || m.APIKeyEnv != "" {
+				add("%s: headers and api_key_env are for a url, not a command", label)
+			}
+		}
+		for k := range m.Headers {
+			if strings.EqualFold(k, "Authorization") {
+				add("%s: put the token in an environment variable and name it in api_key_env, not in headers", label)
+			}
+		}
+		if m.TimeoutSeconds < 0 {
+			add("%s: timeout_seconds must be 0 (the default) or more", label)
+		}
+	}
+}
+
+func validMCPName(s string) bool {
+	if len(s) > 32 {
+		return false
+	}
+	for _, r := range s {
+		if !(r == '_' || r == '-' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Config) validateAdvisors(add func(string, ...any)) {

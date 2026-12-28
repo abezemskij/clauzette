@@ -48,6 +48,17 @@ type Server struct {
 	seq  int64
 	ring []wire.Record
 	subs map[chan wire.Record]struct{}
+
+	// boot names this run of the server, so a page can tell it restarted
+	// (record numbers start again) and redraw from /api/history.
+	boot string
+	// The start of the latest turn: the page replays the records from there
+	// (with their approval cards and questions) and draws everything before
+	// it from the session file. turnAt is zero when the records hold no turn
+	// of turnSession.
+	turnSeq     int64
+	turnAt      time.Time
+	turnSession string
 }
 
 func New(opt control.Options, sess *session.Session, token string) *Server {
@@ -58,8 +69,11 @@ func New(opt control.Options, sess *session.Session, token string) *Server {
 		calls:    make(chan func()),
 		opt:      opt,
 		subs:     map[chan wire.Record]struct{}{},
+		boot:     strconv.FormatInt(time.Now().UnixNano(), 36),
+		turnAt:   time.Now(),
 		audit:    opt.Deps.Audit,
 	}
+	s.turnSession = sess.ID
 	s.c = control.New(opt, sess, s)
 	return s
 }
@@ -205,6 +219,13 @@ func (s *Server) Error(msg string)  { s.publish(wire.Record{Kind: wire.KError, T
 func (s *Server) Block(text string) { s.publish(wire.Record{Kind: wire.KBlock, Text: text}) }
 func (s *Server) Dim(line string)   { s.publish(wire.Record{Kind: wire.KDim, Text: line}) }
 func (s *Server) Echo(text string)  { s.publish(wire.Record{Kind: wire.KEcho, Text: text}) }
+func (s *Server) Sent(text string, images int) {
+	id := s.c.Agent().Session().ID
+	s.mu.Lock()
+	s.turnSeq, s.turnAt, s.turnSession = s.seq, time.Now(), id
+	s.mu.Unlock()
+	s.publish(wire.Record{Kind: wire.KSent, Text: text, Images: images})
+}
 func (s *Server) ShowApproval(req *agent.ApprovalRequest, full bool) {
 	s.publish(wire.Record{Kind: wire.KApproval, Approval: wire.FromApproval(req), Full: full})
 }
@@ -240,6 +261,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/input", s.handleInput)
 	api.HandleFunc("GET /api/events", s.handleEvents)
 	api.HandleFunc("GET /api/sessions", s.handleSessions)
+	api.HandleFunc("GET /api/history", s.handleHistory)
 	api.HandleFunc("GET /api/models", s.handleModels)
 	api.HandleFunc("GET /api/advisors", s.handleAdvisors)
 	api.HandleFunc("GET /api/todos", s.handleTodos)
@@ -328,6 +350,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	defer s.unsubscribe(ch)
 
 	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("X-Clauzette-Boot", s.boot)
 	w.WriteHeader(http.StatusOK)
 	send := func(rec wire.Record) error {
 		b, err := json.Marshal(rec)

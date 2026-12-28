@@ -12,6 +12,7 @@
   "providers": {},
   "advisors": [],
   "advisor_mode": "auto",
+  "mcp_servers": [],
   "default_profile": "",
 
   "workspace": "/workspace",

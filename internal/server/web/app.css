@@ -74,6 +74,9 @@ main > * { max-width: 920px; margin-left: auto; margin-right: auto; }
 details.thinking { color: var(--dim); margin: 6px auto; }
 details.thinking pre { white-space: pre-wrap; font-style: italic; margin: 4px 0 0; }
 .tool { font-family: var(--mono); font-size: 13px; margin: 2px auto; }
+.you { margin: 14px auto 6px; padding: 8px 12px; border-radius: 10px; background: var(--code-bg); border-left: 3px solid var(--accent); }
+.you-text { white-space: pre-wrap; word-break: break-word; }
+.you-meta { color: var(--dim); font-size: 11px; margin-top: 4px; }
 .tool .name { color: var(--accent); }
 details.result { font-family: var(--mono); font-size: 13px; margin: 0 auto 2px; }
 details.result summary { cursor: pointer; list-style: none; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -40,6 +40,7 @@ type Deps struct {
 	Opinion  *tools.Opinion     // the opinion tool and its advisors; nil without advisors
 	Fetch    *tools.FetchPolicy // the fetch_url allowlist, shared with the fetch tool
 	Images   *tools.ImageStore  // attached images, shared with the view_image tool; nil = no images
+	MCP      *tools.MCPServers  // the MCP servers, for /mcp; nil = none
 }
 
 // Agent runs one session. RunTurn and Compact must not run concurrently;

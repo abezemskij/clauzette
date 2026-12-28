@@ -90,6 +90,7 @@ func (v *recView) Error(m string)                                   { v.add("err
 func (v *recView) Block(t string)                                   { v.add("block " + t) }
 func (v *recView) Dim(l string)                                     { v.add("dim " + l) }
 func (v *recView) Echo(t string)                                    { v.add("echo " + t) }
+func (v *recView) Sent(t string, images int)                        {}
 func (v *recView) ShowApproval(r *agent.ApprovalRequest, full bool) { v.add("approval " + r.Summary) }
 func (v *recView) AskApproval(r *agent.ApprovalRequest)             { v.add("ask " + r.Summary) }
 func (v *recView) Prompt()                                          { v.add("prompt") }

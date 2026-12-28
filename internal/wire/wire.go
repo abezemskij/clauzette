@@ -43,6 +43,7 @@ const (
 	KBlock       = "block"
 	KDim         = "dim"
 	KEcho        = "echo"
+	KSent        = "sent" // a message from the operator as its turn starts
 	KRender      = "render"
 	KApproval    = "approval" // ShowApproval
 	KAsk         = "ask"      // AskApproval
@@ -62,6 +63,7 @@ type Record struct {
 	Event    *Event          `json:"event,omitempty"`
 	Approval *Approval       `json:"approval,omitempty"`
 	Full     bool            `json:"full,omitempty"`
+	Images   int             `json:"images,omitempty"` // on KSent: the images attached
 	Status   *control.Status `json:"status,omitempty"`
 }
 

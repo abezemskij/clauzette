@@ -529,6 +529,10 @@ func (u *UI) StopWaiting()      { u.stopWaiting() }
 func (u *UI) EndStream()        { u.endStream() }
 
 // Echo shows a queued message as it is sent.
+// Sent does nothing: the message is on screen where it was typed (and a
+// queued one was shown by Echo).
+func (u *UI) Sent(text string, images int) {}
+
 func (u *UI) Echo(text string) {
 	if u.atPrompt && u.tty {
 		u.write("\r\x1b[2K")

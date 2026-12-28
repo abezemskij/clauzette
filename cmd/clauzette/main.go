@@ -66,6 +66,8 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	serverURL := flag.String("server", "", "attach: the server's URL (default: $CLAUZETTE_SERVER, else http://<server.listen>)")
 	takeOver := flag.Bool("take-over", false, "take the session even if another host holds its lock (in a pod: the previous pod)")
+	anyWorkspace := flag.Bool("any-workspace", false, "allow a workspace that is a drive root, the home folder or a system folder")
+	noMCP := flag.Bool("no-mcp", false, "start without the MCP servers of the config")
 	flag.CommandLine.Parse(args)
 
 	if *showVersion {
@@ -76,7 +78,7 @@ func main() {
 	if mode == "attach" {
 		err = attach(*cfgFlag, *serverURL)
 	} else {
-		err = run(mode, *cfgFlag, *resume, *sessionID, *profile, *list, *printCfg, *takeOver)
+		err = run(mode, *cfgFlag, *resume, *sessionID, *profile, *list, *printCfg, *takeOver, *anyWorkspace, *noMCP)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "clauzette:", err)
@@ -84,7 +86,7 @@ func main() {
 	}
 }
 
-func run(mode, cfgFlag string, resume bool, sessionID, profileFlag string, list, printCfg, takeOver bool) error {
+func run(mode, cfgFlag string, resume bool, sessionID, profileFlag string, list, printCfg, takeOver, anyWorkspace, noMCP bool) error {
 	cfg, err := config.Load(config.ResolvePath(cfgFlag))
 	if err != nil {
 		return err
@@ -105,6 +107,11 @@ func run(mode, cfgFlag string, resume bool, sessionID, profileFlag string, list,
 	if list {
 		return listSessions(store)
 	}
+	if why := tools.BroadWorkspace(cfg.Workspace); why != "" && !anyWorkspace {
+		abs, _ := filepath.Abs(cfg.Workspace)
+		return fmt.Errorf("the workspace %s is %s: the agent could read and change everything in it. "+
+			"Point CLAUZETTE_WORKSPACE (or \"workspace\" in the config) at a project folder, or start with -any-workspace to allow it", abs, why)
+	}
 	wsOpt := tools.WorkspaceOptions{Share: cfg.Workspace}
 	if cfg.AgentDir {
 		wsOpt.AgentDir = cfg.AgentID
@@ -124,7 +131,13 @@ func run(mode, cfgFlag string, resume bool, sessionID, profileFlag string, list,
 	fetchPolicy := tools.NewFetchPolicy(cfg.Tools.FetchAllowlist, cfg.Tools.FetchAllowedHosts)
 	images := tools.NewImageStore(store.ImageDir(), cfg.Tools.ImageMaxBytes)
 	opinion := buildOpinion(cfg, filepath.Join(store.Dir, "advisors.json"))
-	reg := buildRegistry(cfg, ws, todos, fetchPolicy, images, opinion)
+	var mcpServers *tools.MCPServers
+	var mcpTools []tools.Tool
+	if !noMCP {
+		mcpServers, mcpTools = startMCP(cfg, ws.Root)
+		defer mcpServers.Close()
+	}
+	reg := buildRegistry(cfg, ws, todos, fetchPolicy, images, opinion, mcpTools)
 	client := ollama.New(cfg.OllamaURL, ollama.Timeouts{
 		Connect:    secs(cfg.Timeouts.ConnectSeconds),
 		FirstToken: secs(cfg.Timeouts.FirstTokenSeconds),
@@ -184,7 +197,7 @@ func run(mode, cfgFlag string, resume bool, sessionID, profileFlag string, list,
 	}
 	models := agent.NewModels(cfg, db, profile)
 
-	deps := agent.Deps{Cfg: cfg, Client: client, Models: models, Registry: reg, Store: store, Guard: guard, GPUMem: gpu.NewMemory(cfg.GPU), Audit: audit, WS: ws, Todos: todos, Opinion: opinion, Fetch: fetchPolicy, Images: images}
+	deps := agent.Deps{Cfg: cfg, Client: client, Models: models, Registry: reg, Store: store, Guard: guard, GPUMem: gpu.NewMemory(cfg.GPU), Audit: audit, WS: ws, Todos: todos, Opinion: opinion, Fetch: fetchPolicy, Images: images, MCP: mcpServers}
 	// buildPrompts assembles the three system prompts (normal, rogue mode,
 	// and chat-only for a model without tools), so a session can switch
 	// without rebuilding.
@@ -280,7 +293,35 @@ func shareFor(ws *tools.Workspace) string {
 	return ""
 }
 
-func buildRegistry(cfg *config.Config, ws *tools.Workspace, todos *tools.TodoList, fetchPolicy *tools.FetchPolicy, images *tools.ImageStore, opinion *tools.Opinion) *tools.Registry {
+// startMCP starts the configured MCP servers that are not disabled. One that
+// fails is reported and left out.
+func startMCP(cfg *config.Config, root string) (*tools.MCPServers, []tools.Tool) {
+	var specs []tools.MCPServerSpec
+	for _, m := range cfg.MCPServers {
+		if m.Disabled {
+			continue
+		}
+		specs = append(specs, tools.MCPServerSpec{
+			Name: m.Name, Command: m.Command, Args: m.Args, Dir: m.Dir, Env: m.Env, EnvKeys: m.EnvKeys,
+			URL: m.URL, Headers: m.Headers, APIKeyEnv: m.APIKeyEnv, ReadOnly: m.ReadOnlyTools,
+			Timeout: secs(m.TimeoutSeconds),
+		})
+	}
+	if len(specs) == 0 {
+		return nil, nil
+	}
+	tools.HideEnv(append(cfg.KeyEnvNames(), wire.TokenEnv)...) // before the servers start: they get only their own keys
+	servers, list, warnings := tools.StartMCP(context.Background(), specs, root, version, cfg.Tools.MaxOutputBytes)
+	for _, w := range warnings {
+		fmt.Fprintln(os.Stderr, "clauzette: warning:", w)
+	}
+	if len(list) > 0 {
+		fmt.Fprintf(os.Stderr, "clauzette: %d tools from MCP servers (/mcp lists them)\n", len(list))
+	}
+	return servers, list
+}
+
+func buildRegistry(cfg *config.Config, ws *tools.Workspace, todos *tools.TodoList, fetchPolicy *tools.FetchPolicy, images *tools.ImageStore, opinion *tools.Opinion, extra []tools.Tool) *tools.Registry {
 	t := cfg.Tools
 	tools.HideEnv(append(cfg.KeyEnvNames(), wire.TokenEnv)...) // API keys and the server token stay out of commands
 	all := []tools.Tool{
@@ -317,6 +358,7 @@ func buildRegistry(cfg *config.Config, ws *tools.Workspace, todos *tools.TodoLis
 	if opinion != nil {
 		all = append(all, opinion)
 	}
+	all = append(all, extra...) // MCP tools
 	if cfg.Search.Provider == "searxng" {
 		all = append(all, &tools.WebSearch{
 			Provider: &tools.SearXNG{

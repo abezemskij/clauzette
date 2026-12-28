@@ -55,6 +55,7 @@ internal/tools/     tool interface, registry, file tools (read, search, write, e
 internal/session/   session model, store and locks
 internal/modeldb/   what clauzette learns per model (characters per token, /adapt results)
 internal/gpu/       GPU guard and GPU memory readings
+internal/mcp/       MCP client: stdio and Streamable HTTP transports
 internal/control/   commands, approvals, queue, cloud consent, model switches (front-end neutral)
 internal/server/    clauzette serve: the controller behind an HTTP API, the web page (embedded)
 internal/wire/      the protocol between serve and attach, the token
@@ -180,7 +181,7 @@ $env:CLAUZETTE_WORKSPACE = "C:\work\scratch"
 .\clauzette.exe
 ```
 
-The workspace folder must exist. The config file is found as on Linux (`-config`, `$CLAUZETTE_CONFIG`, else `clauzette.json` in the current folder), and sessions go to `%USERPROFILE%\.clauzette\sessions`. Colour works in Windows Terminal and in the console of Windows 10 and later; `-resume`, `serve`, `attach` and the web page work as on Linux.
+The workspace folder must exist, and it may not be a drive root, your home folder (or `C:\Users`) or a system folder such as `C:\Windows`: clauzette refuses to start there, so `"workspace": "."` run from the wrong folder does not hand the agent everything in it. `-any-workspace` allows it anyway. The config file is found as on Linux (`-config`, `$CLAUZETTE_CONFIG`, else `clauzette.json` in the current folder), and sessions go to `%USERPROFILE%\.clauzette\sessions`. Colour works in Windows Terminal and in the console of Windows 10 and later; `-resume`, `serve`, `attach` and the web page work as on Linux.
 
 **The shell.** `exec_command` runs its commands with, in this order: Git Bash (`bash.exe` of [Git for Windows](https://git-scm.com/download/win), found next to `git.exe` or in its usual install folders), else PowerShell 7 (`pwsh`), else Windows PowerShell. Git Bash is recommended: models write far better POSIX shell than PowerShell, and the git tools need Git anyway. `bash.exe` from `PATH` is never chosen, because that is usually WSL's, which runs in Linux and cannot see the workspace by its Windows path. Set `tools.shell` to pick one yourself, by name or full path; `cmd.exe` also works. The system prompt names Windows and the shell, so the model writes commands for it.
 
@@ -314,14 +315,14 @@ openssl rand -hex 32 | tr -d '\n' | kubectl -n ai create secret generic clauzett
 
 `-resume` continues the latest session, or starts one on an empty state volume. `-take-over` lets a new pod take the session lock the previous pod left behind (a new pod has a new host name, so its lock cannot be checked otherwise; use it only where one process at a time uses the sessions directory). Then `kubectl -n ai exec -it deploy/clauzette -- clauzette attach` connects a terminal (the token is in its environment), and `kubectl -n ai port-forward deploy/clauzette 8484:8484` reaches the web page. Plain `clauzette -resume` in the pod is refused while the server holds the session; `clauzette` alone still starts a separate new session.
 
-**The web page.** `serve` also serves a web page at its address (`http://127.0.0.1:8484/`; `"server": {"web": false}` turns it off). It asks for the token once, keeps it for that browser tab (or on the device, if you tick "remember"), and then shows the same session as `attach`: replies with Markdown and tables (with copy buttons on code and on each reply), thinking (collapsed), tool calls with their full results a click away, approval cards with the diff and Approve / Always / Deny (with an optional reason) buttons, Yes/No buttons for y/N questions, and a Stop button (`!c`). From a phone or another computer, reach it the same way as the API: port forwarding or a tunnel, or TLS in front.
+**The web page.** `serve` also serves a web page at its address (`http://127.0.0.1:8484/`; `"server": {"web": false}` turns it off). It asks for the token once, keeps it for that browser tab (or on the device, if you tick "remember"), and then shows the same session as `attach`: replies with Markdown and tables (with copy buttons on code and on each reply), thinking (collapsed), tool calls with their full results a click away, approval cards with the diff and Approve / Always / Deny (with an optional reason) buttons, Yes/No buttons for y/N questions, and a Stop button (`!c`). Your own messages appear in the conversation as they are sent, and the conversation stays: when the page opens, after the server restarts and when you switch sessions, it draws the session's conversation from the session file (your messages with the time you sent them, replies, tool calls and their results, the newest 400 entries), then replays the latest turn with its approval cards and questions from the server. From a phone or another computer, reach it the same way as the API: port forwarding or a tunnel, or TLS in front.
 
 Around the conversation:
 
 - **Header:** the session menu (switch with a click, New, Clear), the model menu (profiles and installed models with what each supports, which is loaded, cloud ones marked; a switch waits for the current work, and a cloud model asks first), notifications, and the side panel.
 - **Toolbar:** toggles for think, show thinking, safe, plan, the fetch allowlist and rogue (which asks first), each showing its state; the context meter with the compaction mark and a Compact button; Retry, Undo, Context, Help and Upload.
 - **Side panel:** the agent's task plan (`todo_write`), plan mode's pending actions with Approve / Reject for each or all, and a read-only file browser for the workspace with a viewer (text with line numbers, images) and the git diff of a file or of the whole workspace.
-- **Input:** exactly what you would type in the terminal. Enter sends, Shift+Enter starts a new line, a message of several lines is sent as text (never as a command), ↑/↓ walk through what you sent, and `/` or `!` suggests commands (Tab completes).
+- **Input:** exactly what you would type in the terminal. Enter sends, Shift+Enter starts a new line, a message of several lines is sent as text (never as a command), ↑/↓ walk through what you sent (kept in the browser, the last 100), and `/` or `!` suggests commands (Tab completes).
 - **Notifications:** when the tab is in the background, its title shows when an approval or a y/N question waits or the work is done; with the bell on, the browser shows a notification too.
 - **Upload:** the Upload button, dropping files on the page, or pasting them stores them in the workspace under `uploads/` (named `<date>-<time>-<name>`, characters other than letters, digits, `.`, `-` and `_` replaced; nothing is overwritten, unpacked or run; at most `server.upload_max_bytes`, 25 MB). The upload stays out of the conversation: the page offers to mention its path in your message, to ask about an image (`/image`), or to view it, and the agent opens it with its usual tools (`read_file`, `view_image`) when you ask it to. Every upload is recorded in the audit log with its size and hash.
 
@@ -330,6 +331,26 @@ Every action on the page is either a command you could type, or one of the read-
 The page treats everything the model and the tools produce as untrusted text: it builds the page from text only, never from HTML in a reply, and links in replies work only for `http(s)` addresses. A strict content security policy (only the page's own script and style, no inline script, no other sites, no framing) backs this up. The page itself needs no token to load and contains none; every API call carries it.
 
 The protocol (package `wire`): `GET /api/state`, `POST /api/input` with `{"text": "...", "literal": false}` (exactly what you would type, so approvals and y/N answers need nothing extra) and `GET /api/events?since=N` (server-sent events, resumable with `Last-Event-ID`). For the page: `GET /api/sessions`, `/api/models`, `/api/todos`, `/api/plan`, `/api/files?path=`, `/api/file?path=` (text or an image, at most 2 MB), `/api/diff?path=|stat=1`, and `POST /api/upload?name=`.
+
+## MCP servers
+
+Clauzette is an MCP client: the tools of [Model Context Protocol](https://modelcontextprotocol.io) servers (GitHub, a database, an issue tracker, your own) become tools of the agent. List them in `mcp_servers`; each is a command that clauzette starts and talks to over stdio, or the URL of a Streamable HTTP server:
+
+```json
+"mcp_servers": [
+  { "name": "github", "command": "github-mcp-server", "args": ["stdio"], "env_keys": ["GITHUB_PERSONAL_ACCESS_TOKEN"],
+    "read_only_tools": ["get_issue", "list_issues", "search_code"] },
+  { "name": "docs", "url": "https://docs.example.com/mcp", "api_key_env": "DOCS_MCP_TOKEN" }
+]
+```
+
+The servers start with clauzette (at most 30 seconds each, all at once). One that fails is reported and left out, and the rest work. A stdio server that exits is started again on the next call to one of its tools. The tools are named `<name>__<tool>` (`github__get_issue`); `tools.disabled` takes these names too. `/mcp` lists the servers, their tools and their state. `"disabled": true` keeps a server in the file without starting it, and `-no-mcp` starts clauzette without any.
+
+Fields: `name` (letters, digits, `_`, `-`); `command`, `args`, `dir` (the working directory, by default the workspace root), `env` (extra variables, not secrets) and `env_keys` for a command; `url`, `headers` (not secrets) and `api_key_env` (sent as `Authorization: Bearer`) for a URL; `read_only_tools`; `timeout_seconds` per call (default 120).
+
+**Approvals.** An MCP tool can do whatever its server can, so every call asks first, as `exec_command` does, and plan mode captures it. Only the tools you name in `read_only_tools` (`"*"`: all of the server's) run without asking. A server's own "read-only" hint is never trusted for this, while its "destructive" hint is: such a tool is confirmed one by one in safe mode. `auto_approve` and "Always" work on the full name.
+
+**What a server gets and what it sends.** A command starts as clauzette's own commands do: as you, in its own process group (a job object on Windows), and without the API keys clauzette holds. It gets only the variables in `env_keys`, and those are in turn hidden from `exec_command` and redacted from tool output. The descriptions and results come from the server, not from you. They reach the model marked as such, but a hostile or compromised server can still try to steer the model through them (prompt injection), so add only servers you trust, as you would install a program. Results are flattened to text, up to `tools.max_output_bytes`; images and binary data are named, not passed on. The server's tool list is read once at start; a server that changes it later needs a restart of clauzette. Requests a server makes of the client (sampling, roots, elicitation) are refused.
 
 ## Images
 
@@ -446,7 +467,7 @@ To compact in proportion to the conversation instead, set `context.keep_recent_r
 
 ## Configuration
 
-Everything has a default; a config file only needs what you change. `clauzette -print-config` shows the effective configuration, and unknown field names are rejected so typos surface. `config.example.json` lists every field. `CLAUZETTE_OLLAMA_URL`, `CLAUZETTE_MODEL`, `CLAUZETTE_PROFILE`, `CLAUZETTE_WORKSPACE`, `CLAUZETTE_AGENT_ID`, `CLAUZETTE_AGENT_DIR` and `CLAUZETTE_SHARED_ACCESS` override the file. The config file is taken from `-config`, then `$CLAUZETTE_CONFIG`, then `./clauzette.json`, then `/etc/clauzette/config.json`.
+Everything has a default; a config file only needs what you change. `clauzette -print-config` shows the effective configuration, and unknown field names are rejected so typos surface. `config.example.json` lists every field. `CLAUZETTE_OLLAMA_URL`, `CLAUZETTE_MODEL`, `CLAUZETTE_PROFILE`, `CLAUZETTE_WORKSPACE`, `CLAUZETTE_AGENT_ID`, `CLAUZETTE_AGENT_DIR` and `CLAUZETTE_SHARED_ACCESS` override the file. The workspace may not be the filesystem root, your home folder (or a folder that holds it, such as `/home`) or a system folder such as `/etc` or `/usr`; clauzette refuses to start with one unless you pass `-any-workspace`. The config file is taken from `-config`, then `$CLAUZETTE_CONFIG`, then `./clauzette.json`, then `/etc/clauzette/config.json`.
 
 **Model profiles.** A profile is a named way of running a model. Without `profiles`, the top-level `model`, `num_ctx`, `think`, `keep_alive` and `options` form one implicit profile called `default`, so existing configs work unchanged. With profiles, those top-level settings become the defaults each profile inherits:
 
@@ -517,6 +538,7 @@ Treat three choices deliberately. Opening internet access lets commands install 
 
 ## Not built yet
 
+- MCP resources and prompts (only tools are used), and clauzette as an MCP server.
 - A separate, smaller client binary for machines that only attach (today `clauzette attach` is the same binary).
 - Delegating whole tasks to other models (workers in their own git worktree, with tests as the gate), building on the advisors of the opinion tool.
 

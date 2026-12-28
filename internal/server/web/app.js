@@ -250,19 +250,41 @@ let card = null;       // the open approval card
 let status = null;
 
 function endStream() {
-  if (reply) {
-    const r = reply;
-    markdown(r.node, r.text);
-    if (r.text.trim()) {
-      const acts = r.node.appendChild(el("div", "reply-actions"));
-      acts.appendChild(button("copy as Markdown", "", (e) => copyText(r.text, e.currentTarget)));
-    }
-  }
+  if (reply) finishReply(reply.node, reply.text);
   reply = null;
   thinking = null;
 }
 
+// finishReply draws a whole reply with its copy button.
+function finishReply(node, text) {
+  markdown(node, text);
+  if (text.trim()) {
+    const acts = node.appendChild(el("div", "reply-actions"));
+    acts.appendChild(button("copy as Markdown", "", (e) => copyText(text, e.currentTarget)));
+  }
+}
+
 function line(cls, text) { endStream(); return add(el("div", "line " + cls, text)); }
+
+// you draws a message from the operator: as its turn starts, or from the
+// session file (with the time it was sent).
+function you(text, images, time) {
+  endStream();
+  const d = add(el("div", "you"));
+  d.appendChild(el("div", "you-text", text));
+  const meta = [];
+  if (time) meta.push(new Date(time).toLocaleString());
+  if (images > 0) meta.push(images + (images === 1 ? " image" : " images"));
+  if (meta.length) d.appendChild(el("div", "you-meta", meta.join(" · ")));
+  return d;
+}
+
+function toolLine(name, text) {
+  endStream();
+  const d = add(el("div", "tool"));
+  d.appendChild(el("span", "name", "→ " + name));
+  d.appendChild(document.createTextNode(" " + (text || "")));
+}
 
 function streamText(t) {
   thinking = null;
@@ -318,13 +340,7 @@ function render(ev) {
     case Ev.StreamEnd: endStream(); break;
     case Ev.Waiting: startWaiting(ev.text || "waiting"); break;
     case Ev.WaitingDone: stopWaiting(); break;
-    case Ev.ToolCall: {
-      endStream();
-      const d = add(el("div", "tool"));
-      d.appendChild(el("span", "name", "→ " + ev.tool));
-      d.appendChild(document.createTextNode(" " + (ev.text || "")));
-      break;
-    }
+    case Ev.ToolCall: toolLine(ev.tool, ev.text); break;
     case Ev.ToolResult: toolResult(ev.text || "", ev.is_error); break;
     case Ev.Info: line("info", "· " + ev.text); break;
     case Ev.Warn: warn(ev.text); break;
@@ -466,6 +482,11 @@ function drawMeter(used, win, compactAt) {
 
 let wasBusy = false;
 function statusChanged(kind) {
+  if (shownSession && status && status.session && status.session !== shownSession) {
+    shownSession = status.session; // /load, /new or /clear: draw that session's conversation
+    restart();
+    return;
+  }
   drawStatus();
   if (wasBusy && !status.busy && !status.approval && kind === "prompt") notify("done", "Clauzette finished", "ready for your next message");
   wasBusy = status.busy;
@@ -481,7 +502,8 @@ function apply(r) {
     case "error": line("err", "✗ " + r.text); break;
     case "block": endStream(); add(el("div", "block mono", r.text)); break;
     case "dim": line("info", r.text); break;
-    case "echo": line("echo", "› " + r.text); break;
+    case "echo": break; // a queued message: "sent" draws it as it starts
+    case "sent": you(r.text || "", r.images || 0); break;
     case "render": if (r.event) render(r.event); break;
     case "approval": if (r.approval) showApproval(r.approval); break;
     case "ask": break; // the card is still open
@@ -529,6 +551,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) docu
 // ---------------------------------------------------------------- stream
 
 let lastSeq = 0;
+let fromHistory = false; // lastSeq came from /api/history: stream every record after it
+let shownSession = "", shownBoot = "";
 let streamAbort = null;
 let failures = 0;
 
@@ -550,11 +574,14 @@ async function stream() {
   streamAbort = ctl;
   for (;;) {
     try {
-      const q = lastSeq > 0 ? "since=" + lastSeq : "since=0&tail=200";
+      const q = lastSeq > 0 || fromHistory ? "since=" + lastSeq : "since=0&tail=200";
       quietUntil = Date.now() + 1500;
       const resp = await fetch("/api/events?" + q, { headers: { Authorization: "Bearer " + token }, signal: ctl.signal, cache: "no-store", credentials: "omit" });
       if (resp.status === 401) { unauthorized(); return; }
       if (!resp.ok || !resp.body) throw new Error("events: " + resp.status);
+      const boot = resp.headers.get("X-Clauzette-Boot") || "";
+      if (shownBoot && boot && boot !== shownBoot) { restart(); return; } // the server restarted: its records start again
+      if (boot) shownBoot = boot;
       if (failures > 0) line("info", "· reconnected");
       failures = 0;
       setConn("on", "connected");
@@ -574,6 +601,7 @@ async function stream() {
             const r = JSON.parse(l.slice(6));
             lastSeq = r.seq;
             apply(r);
+            if (ctl.signal.aborted) return; // apply restarted the stream
           }
         }
       }
@@ -620,12 +648,12 @@ function insertText(t) {
 
 // history: ↑ at the start and ↓ at the end of the input walk through what was sent
 let history = [];
-try { history = JSON.parse(sessionStorage.getItem("history") || "[]"); } catch (e) { }
+try { history = JSON.parse(localStorage.getItem("history") || "[]"); } catch (e) { }
 let histPos = history.length, histDraft = "";
 function remember(text) {
   if (history[history.length - 1] !== text) history.push(text);
   if (history.length > 100) history = history.slice(-100);
-  try { sessionStorage.setItem("history", JSON.stringify(history)); } catch (e) { }
+  try { localStorage.setItem("history", JSON.stringify(history)); } catch (e) { }
   histPos = history.length;
 }
 
@@ -635,7 +663,7 @@ const commands = [
   ["/retry", "resend your last message"], ["/image", "<path> [question]: ask about an image"], ["/sessions", "list sessions"],
   ["/new", "start a new session"], ["/load", "<id>: switch session"], ["/clear", "discard this conversation"],
   ["/model", "[name]: list or switch models"], ["/adapt", "[name]: fit the context to the GPU"], ["/system-prompt", "[reload]"],
-  ["/gpu", "GPU guard"], ["/approvals", "[reset]"], ["/safe", "[restore <n>]"], ["/rogue", "[on [steps]|off]"],
+  ["/gpu", "GPU guard"], ["/mcp", "MCP servers and tools"], ["/approvals", "[reset]"], ["/safe", "[restore <n>]"], ["/rogue", "[on [steps]|off]"],
   ["/fetch", "[on|off|allow <host>|forget <host>]"], ["/plan", "[approve|reject …]"],
   ["!c", "cancel the current work"], ["!think", "[on|off]"], ["!show", "[on|off]"], ["!safe", "[on|off]"], ["!plan", "[on|off]"], ["!skip", "skip a GPU pause"],
 ];
@@ -1088,6 +1116,49 @@ async function start() {
   wasBusy = status.busy;
   drawStatus();
   input.focus();
+  await loadHistory();
+  stream();
+}
+
+// loadHistory clears the log and draws the conversation up to its latest
+// turn from the session file; the stream then replays that turn.
+async function loadHistory() {
+  stopWaiting();
+  reply = thinking = card = null;
+  log.replaceChildren();
+  lastSeq = 0;
+  fromHistory = false;
+  let h;
+  try {
+    h = await apiJSON("/api/history");
+  } catch (e) {
+    if (e instanceof Unauthorized) { unauthorized(); return; }
+    line("warn", "! could not load the earlier conversation: " + e.message);
+    return;
+  }
+  shownSession = h.session || "";
+  if (h.boot) shownBoot = h.boot;
+  lastSeq = h.seq || 0;
+  fromHistory = true;
+  const entries = h.entries || [];
+  if (h.dropped > 0) line("info", "· " + h.dropped + " older entries are not shown; the session file keeps them all");
+  for (const e of entries) {
+    switch (e.role) {
+      case "you": you(e.text || "", e.images || 0, e.time); break;
+      case "reply": endStream(); finishReply(add(el("div", "reply")), e.text || ""); break;
+      case "tool": toolLine(e.tool || "?", e.text); break;
+      case "result": toolResult(e.text || "", e.error); break;
+      case "note": line("info", "· " + (e.text || "")); break;
+    }
+  }
+  setFollow(true);
+}
+
+// restart draws the conversation again: after the server restarted or the
+// session changed.
+async function restart() {
+  stopStream();
+  await loadHistory();
   stream();
 }
 

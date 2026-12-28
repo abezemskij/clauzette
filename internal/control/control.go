@@ -58,6 +58,10 @@ type View interface {
 	Block(text string) // a multi-line report
 	Dim(line string)   // a quiet line (the last reply of a resumed session)
 	Echo(text string)  // a queued message as it is sent
+	// Sent is a message from the operator as its turn starts (also a queued
+	// one, after Echo), with the number of images attached. A terminal has
+	// it on screen already; the web page shows it and keeps it for a reload.
+	Sent(text string, images int)
 	ShowApproval(req *agent.ApprovalRequest, full bool)
 	AskApproval(req *agent.ApprovalRequest) // ask again, after another answer or a command
 	Prompt()                                // ready for input
@@ -563,6 +567,8 @@ func (c *Controller) slash(cmd string) bool {
 		c.advisor(args)
 	case "/gpu":
 		c.view.Block(c.opt.Deps.Guard.Report())
+	case "/mcp":
+		c.view.Block(c.opt.Deps.MCP.Report())
 	case "/approvals":
 		if len(args) > 0 && strings.EqualFold(args[0], "reset") {
 			c.agent.ResetApprovals()
@@ -893,6 +899,7 @@ func (c *Controller) startTurn(in agent.Input) {
 		c.askCloudTurn(&cloudTurn{endpoint: e, in: in})
 		return
 	}
+	c.view.Sent(in.Text, len(in.Images))
 	c.runBusy("turn", func(ctx context.Context) error { return c.agent.RunInput(ctx, in) })
 }
 

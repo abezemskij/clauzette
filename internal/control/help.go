@@ -39,6 +39,7 @@ While idle:
   /system-prompt [reload]  show the system prompt in use, or rebuild all three
                     (normal, rogue mode, chat-only)
   /gpu              GPU guard status
+  /mcp              MCP servers and their tools
   /markdown [on|off]  render the model's Markdown (headings, bold, code, lists)
                     or show it as written
   /approvals [reset]
